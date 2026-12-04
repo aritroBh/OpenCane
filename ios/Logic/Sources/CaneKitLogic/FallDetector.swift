@@ -123,6 +123,13 @@ public struct FallDetector {
                 phase = .settling(impactAt: now, impactG: magnitudeG, stillSince: nil)
                 return nil
             }
+            // Back above free-fall g before the free fall lasted long enough: one low sample in a
+            // sweep, not a fall (Step 70 — this used to stay `.falling` for the whole impact
+            // window, so a later tip strike counted as the impact).
+            if magnitudeG >= config.freeFallG, now - since < config.minFreeFallSeconds {
+                phase = .watching
+                return nil
+            }
             // Back to normal gravity without an impact: the drop was caught, or it was noise.
             if magnitudeG >= config.freeFallG, now - since >= config.impactWindowSeconds {
                 phase = .watching

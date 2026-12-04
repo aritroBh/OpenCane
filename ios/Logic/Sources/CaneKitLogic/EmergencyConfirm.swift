@@ -86,13 +86,28 @@ public struct EmergencyConfirm: Sendable, Equatable {
     /// so the Call link and the voice call dial the same string. Pinned by
     /// `digitsForTelKeepPlusAndNumbers`.
     /// - Parameter number: the number as typed on the profile.
+    ///
+    /// Step 70: only ASCII 0–9 count (`isNumber` let "½", "²" and Arabic-Indic digits through,
+    /// which made an invalid `tel:` URL); a "+" survives leading spaces and invisible bidi marks
+    /// (a number pasted from Contacts is wrapped in U+202A…U+202C); and the number ends at an
+    /// extension ("ext", "x", ",", ";") instead of gluing it on and dialling a different number.
     public static func telDigits(_ number: String) -> String {
         var out = ""
-        for (i, ch) in number.enumerated() {
-            if ch.isNumber { out.append(ch) }
-            else if ch == "+", i == 0 { out.append(ch) }
+        var seenSignificant = false
+        for ch in number {
+            if let ascii = ch.asciiValue, (48...57).contains(ascii) {
+                out.append(ch); seenSignificant = true; continue
+            }
+            if ch == "+", !seenSignificant { out.append(ch); seenSignificant = true; continue }
+            let isInvisible = ch.unicodeScalars.allSatisfy {
+                $0.properties.generalCategory == .format || $0.properties.isWhitespace
+            }
+            if isInvisible { continue }
+            // Past the first digit, a letter or a list separator starts an extension: stop.
+            if out.contains(where: { $0 != "+" }), ch.isLetter || ch == "," || ch == ";" { break }
+            seenSignificant = true
         }
-        return out
+        return out == "+" ? "" : out
     }
 
     /// The word "emergency" was heard. Starts (or restarts) the window.

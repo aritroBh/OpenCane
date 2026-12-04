@@ -140,7 +140,7 @@ public struct CueThresholds: Sendable, Equatable {
     /// Minimum seconds between two head fires (onset → band, band → band).
     public var headRefireMinGap: TimeInterval = 1.5
     /// Seconds of continuous *trusted* clear (head zone inactive) that end a head episode. A
-    /// sweep frame restarts the clock.
+    /// sweep frame freezes the clock (never restarts it, never ends the episode).
     public var headClearSeconds: TimeInterval = 2.0
 
     /// Creates the spec thresholds (1.5 / 2.0 / 0.5 / 1.2 / 0.15 m, 0.4 / 1.0 / 1.5 s; head

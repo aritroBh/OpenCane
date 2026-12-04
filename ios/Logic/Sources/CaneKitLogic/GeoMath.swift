@@ -106,6 +106,7 @@ public enum GeoMath {
     public static func wrap360(_ deg: Double) -> Double {
         var d = deg.truncatingRemainder(dividingBy: 360)
         if d < 0 { d += 360 }
+        if d >= 360 { d = 0 }    // Step 70: -1e-14 + 360 rounds to exactly 360
         return d
     }
 

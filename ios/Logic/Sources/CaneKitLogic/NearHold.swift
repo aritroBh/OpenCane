@@ -103,7 +103,11 @@ public struct NearHold: Sendable, Equatable {
             }
             let coveredCells = grid.headCoverage.filter { $0 }.count + grid.torsoCoverage.filter { $0 }.count
             let needed = min(config.coldStartMinCells, coveredCells)
-            if needed > 0, blindCells.count >= needed {
+            // Step 70: a head-only blind never cold-starts. With the torso band uncovered (phone
+            // pitched up) `needed` drops to 3 and three blind head cells used to arm, which
+            // HeadGate's fail-safe then passed as "Head height." — the case the header rules out.
+            let hasTorsoCell = blindCells.contains { $0.0 == 1 }
+            if needed > 0, blindCells.count >= needed, hasTorsoCell {
                 for (band, lane) in blindCells {
                     if band == 0 { out.head[lane] = config.coldStartM; out.headHeld[lane] = true }
                     else { out.torso[lane] = config.coldStartM; out.torsoHeld[lane] = true }
