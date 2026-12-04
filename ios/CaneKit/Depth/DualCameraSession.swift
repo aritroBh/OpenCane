@@ -108,7 +108,7 @@ final class DualCameraSession {
     // MARK: Published
 
     /// True once the capture session is running. Set from `session.isRunning` after `start()`;
-    /// cleared by `stop()` and by a runtime-error notification. `AppModel.resumeARKitPipelines`
+    /// cleared by `stop()` and by a runtime-error notification (which also runs `stop()`). `AppModel.resumeARKitPipelines`
     /// refuses to resume ARKit while it is true.
     private(set) var isRunning = false
     /// True when the back camera's feed is connected (it always should be on a multi-cam phone).
@@ -527,18 +527,34 @@ final class DualCameraSession {
     /// Watch for the two things that silently kill a capture session, so the card can say why the
     /// picture went black instead of just showing black. Both observers use `queue: .main`, which
     /// is what makes `MainActor.assumeIsolated` legal (AGENTS.md hard rule 1).
-    /// A runtime error sets `lastError` and clears `isRunning`; an interruption only sets
+    /// A runtime error sets `lastError`, clears `isRunning` and tears the session down through
+    /// `stop()` (Step 70), so a later `start()` builds a fresh one; an interruption only sets
     /// `lastError` (with the `AVCaptureSession.InterruptionReason` raw value). Tokens go into
     /// `observers` and are removed by `stop()`. Nothing is spoken from here.
     private func observe(_ session: AVCaptureMultiCamSession) {
         let center = NotificationCenter.default
+        let erroredSession = ObjectIdentifier(session)
         observers.append(center.addObserver(forName: AVCaptureSession.runtimeErrorNotification,
                                            object: session, queue: .main) { [weak self] note in
             let error = note.userInfo?[AVCaptureSessionErrorKey] as? NSError
             let text = error?.localizedDescription ?? "unknown error"
             MainActor.assumeIsolated {
-                self?.lastError = "Two-camera session error: \(text)"
+                let why = "Two-camera session error: \(text)"
+                self?.lastError = why
                 self?.isRunning = false
+                // Step 70: tear the dead session down like `stop()`. Clearing only `isRunning`
+                // left `session`, its inputs, relays and these observers behind, so the next
+                // `start()` hit `guard session == nil else { return }` and silently did nothing
+                // while the dead session still held both cameras. Only the session that errored
+                // is torn down (a newer one started meanwhile is left alone); `stop()` never
+                // touches `lastError`, but the message is re-applied after the await in case
+                // anything cleared it.
+                Task { @MainActor [weak self] in
+                    guard let self, let current = self.session,
+                          ObjectIdentifier(current) == erroredSession else { return }
+                    await self.stop()
+                    self.lastError = why
+                }
             }
         })
         observers.append(center.addObserver(forName: AVCaptureSession.wasInterruptedNotification,

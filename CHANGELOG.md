@@ -122,6 +122,17 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 - Not changed: ElevenLabs cache key omits format / settings (changing it would empty every cache
   before the demo).
 
+### Fixed — leftovers (second pass)
+
+- Medical ID: a walker's real "O+" blood type was rewritten to "A-" on every launch (old seed
+  correction). Now runs once per install and saves.
+- Both cameras: a runtime error now tears the dead session down, so turning it on again works.
+- Family alerts: a 0 / negative / NaN obstacle distance never emails family; a clock step back
+  reopens the rate limit. ThreatWatch: "blades of grass", fan / razor / wiper blades, "knives and
+  forks" are harmless.
+- Trip log: an unwritable log no longer grows memory without bound (256 KB cap).
+- `gen.sh`: the widget-embed (PlugIns 13) check runs on every generate, scoped to its own phase.
+
 ### Reviewed, not changed
 
 - `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left
@@ -129,9 +140,9 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 - Possible `SUPABASE_SECRET_KEY` in a local `Secrets.plist` (Step 45 note): the whole plist is
   bundled into the app. Check and remove it locally; rotate if it was ever in a build.
 - Shallow clone: secret scan covered the last ~70 commits only; no key found in them.
-- Low / unreachable today: `DualCameraSession` runtime-error teardown, voice-lease release when the
-  restore closure says no, `ConversationCoordinator.cloudTask` never nil'd (log only), widget embed
-  check only under `WATCH=1` in `gen.sh`, the emergency answer window starting at queue time.
+- The emergency answer window starting at queue time (low). The other low items from the first
+  pass are fixed in the second pass below / above.
+- Fall alert is sent at once with no cancel countdown (feature change; not for the fair).
 
 ### Verification
 

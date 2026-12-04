@@ -65,6 +65,12 @@ public enum ThreatWatch {
         "pocket knife", "nail gun", "glue gun", "water gun", "toy gun", "squirt gun",
         "spray gun", "heat gun", "gun shop", "knife shop", "shotgun microphone",
         "knife block", "cutlery",
+        // Step 70: everyday blades / plural cutlery. A park or a room described by the scene
+        // model says these far more often than it sees a blade weapon, and the plurals added
+        // above made "blades of grass" a possible-robbery email.
+        "blade of grass", "blades of grass", "grass blade", "fan blade", "razor blade",
+        "wiper blade", "turbine blade", "rotor blade", "shoulder blade", "saw blade",
+        "skate blade", "knives and forks", "forks and knives",
     ]
 
     /// Words that, immediately before a term, invert it. A hazard model answers "no weapons

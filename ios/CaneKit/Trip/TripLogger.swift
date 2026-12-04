@@ -192,7 +192,9 @@ final class TripLogger {
         // The `onRecord` hook sees exactly the records the file does — after the `enabled` guard
         // and after the JSON validity check, never before.
         onRecord?(kind, t, fields)
-        if buffer.count > 16_384 { flush() }
+        // Step 70: `utf8.count`, not `count` — Character counting walks the whole buffer on
+        // every record (~60 records a second).
+        if buffer.utf8.count > 16_384 { flush() }
     }
 
     /// Fields whose text can carry a spoken line or a transcript: `speech` / `speech_dispatch` /
@@ -216,17 +218,29 @@ final class TripLogger {
     }
 
     /// Write buffered lines now (called on background/suspend so nothing is lost).
-    /// Also called by the 2 s loop, `stop()`, `event` past 16 K characters and when logging is
-    /// disabled. Keeps the buffer when there is no open handle. A failed write is ignored (`try?`)
+    /// Also called by the 2 s loop, `stop()`, `event` past 16 KB (UTF-8) and when logging is
+    /// disabled. Keeps the buffer when there is no open handle, up to `maxUnflushedBytes`
+    /// (then drops it — Step 70). A failed write is ignored (`try?`)
     /// and the buffer is cleared anyway, so those lines are lost rather than retried.
     /// Caller outside this class: `AppModel.scenePhaseChanged(.background)`.
     func flush() {
-        guard !buffer.isEmpty, let handle else { return }
+        guard !buffer.isEmpty else { return }
+        guard let handle else {
+            // Step 70: with no open handle (the file could not be created, or before `start()` /
+            // after `stop()`) the buffer used to grow for the whole run — every event appended,
+            // every 16 KB flush returned here without clearing. Keep up to `maxUnflushedBytes` so
+            // a later `start()` still gets the preface, then drop it rather than leak.
+            if buffer.utf8.count > Self.maxUnflushedBytes { buffer.removeAll(keepingCapacity: false) }
+            return
+        }
         if let data = buffer.data(using: .utf8) {
             try? handle.write(contentsOf: data)
         }
         buffer.removeAll(keepingCapacity: true)
     }
+
+    /// Most bytes kept in `buffer` while there is no file handle to flush to (Step 70).
+    private static let maxUnflushedBytes = 262_144
 
     /// Finite numbers only; JSON has no infinity.
     /// `Float` → 2 decimal places (depths), `Double` → 3 (times, rates); non-finite → −1.

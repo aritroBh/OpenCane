@@ -8,6 +8,9 @@
     cameras background, haptic retry, recogniser error, depth ordering, cloud trip race, voice cache.
   - [x] Haptics: Geiger follows the current distance; loop stops after 2 s stale. Island: 120 s heartbeat,
     trailing re-send of refused pushes, VoiceOver labels (939 green).
+  - [x] Second pass: UI honesty + accessibility sizes, places (ECEB / Foellinger / Altgeld, already-there,
+    MapKit errors), watch status retry, voice lease, leftovers (seed fix, dual-camera teardown, gen.sh).
+  - [ ] Walk the three new OSM entrances (ECEB, Foellinger, Altgeld).
   - [ ] `make sim uitest e2e` on the Mac (app code was not compiled in this session).
   - [ ] Owner: check the local Secrets.plist has no `SUPABASE_SECRET_KEY`; confirm the +1 925 test number is yours.
   - [!] Muse / Antigravity review: not installed in this session.
