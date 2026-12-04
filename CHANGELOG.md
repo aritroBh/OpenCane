@@ -112,6 +112,16 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
   route's turn. A known ↔ unknown distance switch is no longer de-duplicated away.
 - "Phone not reachable" clears when the phone comes back. Test `watchStatusDedupKeepsMeaningfulChanges`.
 
+### Fixed — voice (second pass)
+
+- The microphone lease is always released after listening: a skipped release left the session on
+  `.playAndRecord` (call-quality AirPods, no beacon) and Sound alerts refused for the rest of the run.
+- First AirPods press no longer fails "microphone is unavailable" when the input appears just after
+  activation (`VoiceInputGuard.startupRoute`, tests in `VoiceInputGuardTests`).
+- A finished conversation turn no longer logs a false `conv_error {reason: backgrounded}` on lock.
+- Not changed: ElevenLabs cache key omits format / settings (changing it would empty every cache
+  before the demo).
+
 ### Reviewed, not changed
 
 - `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left

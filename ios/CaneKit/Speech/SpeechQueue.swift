@@ -569,6 +569,20 @@ final class SpeechQueue {
     /// notification observer is watching.
     var microphoneRouteSnapshot: SoundRecognitionRoute? { microphoneRoute }
 
+    /// Step 70: sample the live route while the microphone is held and settle the held snapshot
+    /// through `VoiceInputGuard.startupRoute(held:live:)` — only the benign startup `none → usable`
+    /// input settle on the same output is adopted (the same baseline update a route notification
+    /// would make), so the held route and the caller's guard never disagree. Returns nil on
+    /// `.playback` (no lease). Caller: `VoiceInputEngine.startEngine` once the engine runs, because
+    /// its first start is synchronous after the grant and no route notification can have arrived.
+    func settledMicrophoneRouteSnapshot() -> SoundRecognitionRoute? {
+        guard let held = microphoneRoute else { return nil }
+        let settled = VoiceInputGuard.startupRoute(held: held,
+                                                   live: Self.microphoneRoute(AVAudioSession.sharedInstance()))
+        microphoneRoute = settled
+        return settled
+    }
+
     /// Last failure while returning the microphone to `.playback`, if any. SoundWatcher includes
     /// this in its existing failure card/speech path instead of claiming a restore succeeded.
     /// Set by `restorePlaybackSession`; cleared by any successful `configureAudioSession`, grant or

@@ -133,9 +133,9 @@ final class SoundWatcher {
     /// True while the microphone tap and the analyser are live.
     private(set) var isRunning = false
     /// True while this watcher owns the shared microphone lease, including the short startup
-    /// interval before its tap/analyser has become live. `VoiceInputEngine` uses this (through
-    /// `AppModel`'s `shouldRestorePlaybackSession` closure) to avoid attempting to restore or replace
-    /// the session during that interval.
+    /// interval before its tap/analyser has become live. Read by `AppModel` (the voice shell's
+    /// `micOwnedElsewhere`, and the `shouldRestorePlaybackSession` closure, which Step 70 stopped
+    /// using as a teardown gate: `SpeechQueue`'s exclusive owner check already protects this lease).
     var ownsMicrophoneSession: Bool { sessionHeld || isRunning }
     /// Last line spoken because of a sound ("Siren. Do not start crossing."), for the Hazards card.
     private(set) var lastAlert: String?
