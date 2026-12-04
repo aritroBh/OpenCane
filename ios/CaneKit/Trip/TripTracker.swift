@@ -93,6 +93,7 @@ final class TripTracker {
         elapsed = 0
         distanceM = 0
         steps = nil
+        stepSource = "none"              // Step 70: a HealthKit source left from the last trip ignored every pedometer update
         lastFix = nil
         startSteps(from: now, generation: generation)
         ticker = Task { [weak self] in

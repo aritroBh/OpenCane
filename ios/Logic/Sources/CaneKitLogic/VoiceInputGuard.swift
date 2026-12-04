@@ -56,6 +56,26 @@ public struct VoiceInputGuard: Equatable, Sendable {
     /// window without waking an idle app (the task exists only while the microphone is held).
     public static let permissionPollInterval: Double = 0.5
 
+    /// Step 70: the route to hand `recognitionStarted` once the engine runs. The adapter's held
+    /// snapshot is taken at grant time and only moves on a route notification, but the first engine
+    /// start runs synchronously after the grant, before any notification can be delivered — so on a
+    /// first AirPods press the held route could still say "no input" while the engine already read a
+    /// usable format, and the press failed with "microphone is unavailable". Only that benign
+    /// startup settle (same output identity and HFP bit, held input `.unavailable`, live input
+    /// `.usable` — the same rule `SpeechQueue` applies to a route notification) takes the live
+    /// sample. Every other difference returns `held`, so the route observer, which compares against
+    /// that same held route, still sees the change and stops capture.
+    /// - Parameters:
+    ///   - held: the route snapshot held since the grant.
+    ///   - live: a fresh sample of the session's current route.
+    /// - Returns: `live` for the benign settle, otherwise `held`.
+    public static func startupRoute(held: SoundRecognitionRoute,
+                                    live: SoundRecognitionRoute) -> SoundRecognitionRoute {
+        guard held.output == live.output, held.outputIsHFP == live.outputIsHFP,
+              held.inputQuality == .unavailable, live.inputQuality == .usable else { return held }
+        return live
+    }
+
     /// Capture lifecycle visible to the adapter and tests.
     public enum State: Equatable, Sendable {
         case idle

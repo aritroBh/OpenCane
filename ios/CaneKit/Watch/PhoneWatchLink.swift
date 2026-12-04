@@ -32,7 +32,8 @@
 //  Readers: `WatchCard` (pill, last command, error), `AppModel.announceChannels` (paired but not
 //  reachable), status and conversation facts (`isReachable`).
 //  Tests: the wire format only (`WatchMessageTests`: `phoneToWatchRoundTrips`,
-//  `watchToPhoneRoundTrips`, `unknownPayloadsDecodeToNil`). Reachability, throttles and the reply
+//  `watchToPhoneRoundTrips`, `unknownPayloadsDecodeToNil`) and the status de-duplication
+//  (`watchStatusDedupKeepsMeaningfulChanges`). Reachability, throttles and the reply
 //  are device-tested (CHANGELOG "Step 5 — Watch").
 //
 
@@ -85,6 +86,10 @@ final class PhoneWatchLink {
     @ObservationIgnored private let relay = SessionRelay()
     /// Last status pushed, for de-duplication in `send(status:distanceM:)`.
     @ObservationIgnored private var lastStatus: PhoneToWatch?
+    /// Step 70: true while `lastStatus` has not yet been stored in the application context (the
+    /// session was not activated or `updateApplicationContext` threw); `flushPendingStatus()`
+    /// retries it, and `send(status:distanceM:)` never de-duplicates against it.
+    @ObservationIgnored private var statusPending = false
     /// Per-kind throttle so a chatty obstacle mirror never floods the Bluetooth link.
     /// Values are the caller's clock (depth report timestamps, seconds — the ARKit clock, the same
     /// one `CueDecider` uses, so the 1 s throttle lines up with its repeat rate).
@@ -107,6 +112,7 @@ final class PhoneWatchLink {
                 self.isWatchAppInstalled = installed
                 self.isReachable = reachable
                 if let error { self.lastError = error }
+                self.flushPendingStatus()      // Step 70: a status sent before activation
                 self.onStateChange?(paired)
             }
         }
@@ -150,17 +156,36 @@ final class PhoneWatchLink {
     /// arrival, route start/stop) and the route-readiness paths (`queueRouteStart`,
     /// `failQueuedRouteStart`, `cancelRouteStart`) with fixed lines and -1.
     /// Unlike `send(_:)` it does not check `isSupported` (phone-only target, so always true).
-    /// Note: `lastStatus` is updated even if the session is not yet activated, so that value is
-    /// not retried until the instruction or distance changes.
+    /// Step 70: the de-duplication rule is `PhoneToWatch.statusIsRedundant` (CaneKitLogic, pinned
+    /// by `watchStatusDedupKeepsMeaningfulChanges`; a known ↔ unknown distance switch now goes
+    /// out). A status that could not reach the application context (session not yet activated —
+    /// `AppModel.start()` can push "Audio output not ready" right after `activate()` — or
+    /// `updateApplicationContext` throwing because the watch app is not installed yet) is marked
+    /// pending and re-pushed by `flushPendingStatus()` on the next session state callback. Before,
+    /// it was recorded as sent and never retried, so a relaunched watch showed the stale
+    /// application context (e.g. an old route's turn) until the text changed.
     func send(status instruction: String, distanceM: Int) {
         let msg = PhoneToWatch.status(instruction: instruction, distanceM: distanceM)
-        if case .status(let i, let d)? = lastStatus, i == instruction, abs(d - distanceM) < 5 { return }
+        if PhoneToWatch.statusIsRedundant(msg, after: lastStatus), !statusPending { return }
         lastStatus = msg
+        statusPending = true
         guard let dict = try? WatchEnvelope.encode(msg) else { return }
         let session = WCSession.default
         guard session.activationState == .activated else { return }
-        try? session.updateApplicationContext(dict)
+        if (try? session.updateApplicationContext(dict)) != nil { statusPending = false }
         if session.isReachable { deliver(dict, session: session) }
+    }
+
+    /// Step 70: re-pushes `lastStatus` to the application context when an earlier
+    /// `send(status:distanceM:)` could not (see there). Called on the main actor after every
+    /// relay state callback (activation, reachability, pairing / install change); a no-op when
+    /// nothing is pending or the session is still not activated. Live delivery is not repeated:
+    /// the watch replays the application context itself on each reachability change.
+    private func flushPendingStatus() {
+        guard statusPending, let lastStatus, let dict = try? WatchEnvelope.encode(lastStatus) else { return }
+        let session = WCSession.default
+        guard session.activationState == .activated else { return }
+        if (try? session.updateApplicationContext(dict)) != nil { statusPending = false }
     }
 
     /// Ephemeral live message: encode and `sendMessage` only if supported, activated and

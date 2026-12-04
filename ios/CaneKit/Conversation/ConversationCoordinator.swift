@@ -244,6 +244,14 @@ final class ConversationCoordinator {
             await self.runBudgetTicker(id: id, query: query, turn: turn, task: task)
         }
         await task.value
+        // Step 70: the finished turn is no longer "in flight". Without this `cloudTask` kept the
+        // completed task forever, so every later lock logged a false `conv_error {backgrounded}`.
+        // Identity check: a newer query may already have replaced both tasks while we awaited.
+        if cloudTask == task {
+            cloudTask = nil
+            tickerTask?.cancel()
+            tickerTask = nil
+        }
     }
 
     /// Latest wins: drop the cloud turn in flight, if any. Its task sees the cancellation (or a
@@ -254,7 +262,9 @@ final class ConversationCoordinator {
     /// Logs `conv_error {reason: backgrounded}` only when a turn was actually live.
     /// Caller: `AppModel.scenePhaseChanged(.background)`.
     func cancelForBackground() {
-        let wasLive = cloudTask != nil
+        // Step 70: "live" also requires the budget to still hold the turn — a turn that already
+        // answered or timed out is not interrupted by the lock and must not log `backgrounded`.
+        let wasLive = cloudTask != nil && budget.inFlightID != nil
         supersedeCloudTurn()
         queryGeneration += 1
         isProcessing = false

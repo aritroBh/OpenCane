@@ -336,7 +336,9 @@ private struct FamilyContactsEditor: View {
         }
         .disabled(saving || !model.family.isConfigured)
 
-        if model.familyContactsNeedSave {
+        // Step 70: only when Save can actually be pressed. Without the alert service configured the
+        // button is disabled, and "tap Save" under a dimmed button told the walker to do the impossible.
+        if model.familyContactsNeedSave, model.family.isConfigured {
             Text("Not saved yet — tap Save.")
                 .font(CKFont.secondary)
                 .foregroundStyle(CKColor.laneNear)
@@ -537,8 +539,15 @@ private struct SettingsPage: View {
     /// - Parameter model: the `@Bindable` model from `body`.
     private func voiceSettings(_ model: Bindable<AppModel>) -> some View {
         let hasKey = model.wrappedValue.speech.naturalVoice != nil
+        // Step 70: without a key the stored choice is moot (`VoiceEngineReason.noKey` wins), but the
+        // disabled picker still showed "Natural" selected right above "the iPhone voice is used".
+        // Show what actually speaks; the stored value is untouched, so adding a key restores it.
+        // (Same get/set Binding shape as the Camera card's Flashlight row, capturing the model.)
+        let app = model.wrappedValue
+        let choice = Binding<Bool>(get: { hasKey && app.naturalVoiceEnabled },
+                                   set: { if hasKey { app.naturalVoiceEnabled = $0 } })
         return CKCard(title: "Voice", systemImage: "waveform") {
-            Picker("Voice", selection: model.naturalVoiceEnabled) {
+            Picker("Voice", selection: choice) {
                 Text("Natural").tag(true)
                 Text("iPhone").tag(false)
             }
@@ -555,7 +564,7 @@ private struct SettingsPage: View {
             CKRowDivider()
             // Step 58 (voice shell) listening toggles.
             CKToggleRow(title: "Listen when the app opens",
-                        subtitle: "Reads the menu, then listens once",
+                        subtitle: "Says ready, then listens once",
                         isOn: model.listenOnLaunch)
             CKToggleRow(title: "Keep listening after answers",
                         subtitle: "Gives you a moment to ask a follow-up",
@@ -595,9 +604,10 @@ private struct SettingsPage: View {
     /// Each toggle's visible label is its VoiceOver label and its XCUITest `switches[...]` key;
     /// the hint says when to flip it. ⚠ test contract: "Mirror left / right" (testMountTogglesPersist)
     /// and "Write trip log" (testAccessibilityLabelsExist) must not be renamed without the tests.
-    /// Rows: live tilt / fps (`MountAimRow`), portrait (default on), mirror (off), "60 fps camera
-    /// (warmer)" (`highFrameRateCamera`, off; note the live-view preview is capped at 30 fps
-    /// whatever this says — `CameraRate.previewCap`), audio beacon (on), trip log (on).
+    /// Rows: live tilt / fps (`MountAimRow`), "Phone is upright" (`portraitMode`, default on),
+    /// "Mirror left / right" (off), "Smoother camera" (`highFrameRateCamera`, off; the live-view
+    /// preview is capped at 30 fps whatever this says — `CameraRate.previewCap`), "Direction sound"
+    /// (beacon, on), "Flashlight in the dark" (on, Step 49), "Write trip log" (on).
     /// - Parameter model: the `@Bindable` model from `body`, so each toggle gets a binding.
     private func mountSettings(_ model: Bindable<AppModel>) -> some View {
         CKCard(title: "Phone on cane", systemImage: "iphone.gen3") {
@@ -609,9 +619,12 @@ private struct SettingsPage: View {
             CKToggleRow(title: "Mirror left / right", subtitle: "Use if left and right feel swapped",
                         isOn: model.mirrorLeftRight,
                         hint: "Turn on if left and right warnings feel swapped")
+            // Step 70: the hint promised a "smoother live view", but the helper's live view is
+            // capped at 30 fps whatever this says (`CameraRate.previewCap`); what changes is the
+            // camera's own rate.
             CKToggleRow(title: "Smoother camera", subtitle: "Uses more battery and gets warmer",
                         isOn: model.highFrameRateCamera,
-                        hint: "Smoother live view; uses more battery and heat. Obstacle warnings are the same either way.")
+                        hint: "Runs the camera at 60 frames a second instead of 30. Uses more battery and heat. The helper's live view stays at 30.")
             CKToggleRow(title: "Direction sound", subtitle: "A soft click in your headphones points the way",
                         isOn: model.beaconEnabled)
             // Step 49. Default ON on purpose (see `AppModel.autoTorchInDark`): a blind walker cannot

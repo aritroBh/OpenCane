@@ -79,7 +79,13 @@ public struct FamilyAlertPolicy {
     /// True when `type` has not been sent inside `interval`. Records the send when it returns true.
     private mutating func allow(_ type: OpenCaneEventType, interval: TimeInterval,
                                 now: TimeInterval) -> Bool {
-        if let last = lastSent[type], now - last < interval { return false }
+        // Step 70: `now < last` means the caller's clock stepped backwards (the breadcrumb uses
+        // `GeoFix.timestamp`, wall time). Treat that as a fresh slot instead of refusing every
+        // event until the clock catches up — possibly hours of silence on a walk.
+        // Step 70 (review): only a step back of more than one `interval` counts. A slightly older
+        // time (a cached CoreLocation fix delivered out of order, an NTP nudge) stays limited, or
+        // each one would reopen the slot and send an extra breadcrumb / threat email.
+        if let last = lastSent[type], now >= last - interval, now - last < interval { return false }
         lastSent[type] = now
         return true
     }
@@ -108,7 +114,10 @@ public struct FamilyAlertPolicy {
                                   now: TimeInterval) -> OpenCaneEvent? {
         // Unknown distance is not assumed dangerous: the haptics already fired, and a warn texts
         // family. Only a measured, close obstacle qualifies.
-        guard let distanceM, distanceM.isFinite, distanceM <= limits.obstacleMaxDistanceM else { return nil }
+        // Step 70: and only a positive one — 0 / negative is a depth sentinel or a bad sample,
+        // not an obstacle touching the cane, and it must not text family or burn the slot.
+        guard let distanceM, distanceM.isFinite, distanceM > 0,
+              distanceM <= limits.obstacleMaxDistanceM else { return nil }
         guard allow(.obstacle, interval: limits.obstacleInterval, now: now) else { return nil }
         return OpenCaneEvent(type: .obstacle, severity: .warn,
                              lat: lat, lng: lng, note: note,
@@ -139,8 +148,8 @@ public struct FamilyAlertPolicy {
 
     /// Suspected fall. Never rate-limited and always `critical` — a second fall report while the
     /// first is still being handled is information, not noise.
-    /// - Note: **OpenCane has no fall detector yet.** This builds the event; nothing in the app
-    ///   calls it except the debug test-send. See docs/todo.md.
+    /// - Note: Called by `FamilyAlerts.fall` from `FallWatcher` (CoreMotion → `FallDetector`,
+    ///   unvalidated thresholds, only while family alerts are on) and by the debug test-send.
     public static func fall(lat: Double?, lng: Double?, note: String?) -> OpenCaneEvent {
         OpenCaneEvent(type: .fall, severity: .critical, lat: lat, lng: lng,
                       note: note ?? "Possible fall detected")

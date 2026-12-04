@@ -73,6 +73,59 @@ import Testing
     #expect(infinite == nil)
 }
 
+/// Step 70: a zero, negative or NaN distance is a depth sentinel / bad sample, not a measured
+/// obstacle at 0 m — it must neither text family nor burn the rate-limit slot that a real close
+/// obstacle a moment later needs.
+@Test func nonPositiveObstacleDistanceIsNotAnAlert() {
+    var policy = FamilyAlertPolicy()
+    let zero = policy.obstacle(kind: "wall", distanceM: 0, direction: "center",
+                               lat: nil, lng: nil, note: nil, now: 0)
+    let negative = policy.obstacle(kind: "wall", distanceM: -1, direction: "center",
+                                   lat: nil, lng: nil, note: nil, now: 0.1)
+    let nan = policy.obstacle(kind: "wall", distanceM: .nan, direction: "center",
+                              lat: nil, lng: nil, note: nil, now: 0.2)
+    let real = policy.obstacle(kind: "wall", distanceM: 0.8, direction: "center",
+                               lat: nil, lng: nil, note: nil, now: 0.3)
+
+    #expect(zero == nil)
+    #expect(negative == nil)
+    #expect(nan == nil)
+    #expect(real != nil)
+}
+
+/// Step 70: a caller clock that steps backwards (the breadcrumb uses `GeoFix.timestamp`, wall
+/// time) must not lock the slot until the clock catches up again.
+@Test func rateLimitSurvivesAClockStepBackwards() {
+    var policy = FamilyAlertPolicy()
+    let interval = policy.limits.locationInterval
+    let first = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                speedMps: nil, now: 10_000)
+    // Clock stepped back an hour; the next breadcrumb is due one interval after the step.
+    let afterStep = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                    speedMps: nil, now: 6_400)
+    let tooSoon = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                  speedMps: nil, now: 6_400 + interval - 1)
+    #expect(first != nil)
+    #expect(afterStep != nil)
+    #expect(tooSoon == nil)
+}
+
+/// Step 70 (review): a timestamp only slightly older than the last send (CoreLocation can hand
+/// back a cached fix out of order; NTP nudges the wall clock by seconds) is not a clock step. It
+/// must not reopen the slot, or each stale fix would send an extra breadcrumb / threat email.
+@Test func aSlightlyOlderTimestampStaysRateLimited() {
+    var policy = FamilyAlertPolicy()
+    let first = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                speedMps: nil, now: 10_000)
+    let stale = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                speedMps: nil, now: 9_995)
+    let nextDue = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                  speedMps: nil, now: 10_000 + policy.limits.locationInterval - 1)
+    #expect(first != nil)
+    #expect(stale == nil)
+    #expect(nextDue == nil)
+}
+
 /// Walking a corridor of obstacles sends one event per `obstacleInterval`, not one per frame.
 @Test func obstaclesAreRateLimited() throws {
     var policy = FamilyAlertPolicy()

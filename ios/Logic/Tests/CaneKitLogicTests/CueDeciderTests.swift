@@ -336,3 +336,67 @@ private func report(head: [Float] = [.infinity, .infinity, .infinity],
     #expect(GeigerRate.hertz(distance: 10) == 2)
     #expect(GeigerRate.hertz(distance: .infinity) == 2)
 }
+
+/// Step 70: across 0.3…3 m the Geiger rate never falls and the intensity never falls as the
+/// obstacle closes; both stay inside their bounds and are never NaN, also for NaN / ±∞ / 0 / < 0.
+@Test func geigerIntensityIsMonotonicAndBounded() {
+    var lastHz = 0.0
+    var lastIntensity: Float = 0
+    var d: Float = 3.0
+    while d >= 0.3 {
+        let hz = GeigerRate.hertz(distance: d)
+        let intensity = GeigerRate.intensity(distance: d)
+        #expect(hz >= lastHz && (2...8).contains(hz))
+        #expect(intensity >= lastIntensity && (0.6...1.0).contains(intensity))
+        lastHz = hz
+        lastIntensity = intensity
+        d -= 0.01
+    }
+    #expect(GeigerRate.intensity(distance: 2.0) == 0.6)
+    #expect(abs(GeigerRate.intensity(distance: 1.25) - 0.8) < 0.0001)
+    #expect(GeigerRate.intensity(distance: 0.5) == 1.0)
+    for odd: Float in [.nan, .infinity, -.infinity, 0, -1] {
+        let hz = GeigerRate.hertz(distance: odd)
+        let intensity = GeigerRate.intensity(distance: odd)
+        #expect(!hz.isNaN && (2...8).contains(hz))
+        #expect(!intensity.isNaN && (0.6...1.0).contains(intensity))
+    }
+}
+
+/// Step 70: the loop's next tap is due by the *current* distance — a jump from 2 m to 0.5 m
+/// 0.2 s after a tap makes the next tap due now (the old loop slept the 2 m period, 0.5 s).
+@Test func geigerNextTapFollowsTheCurrentDistance() {
+    #expect(GeigerRate.secondsUntilNextTap(sinceLastTap: .infinity, distance: 1) <= 0)   // first tap at once
+    #expect(abs(GeigerRate.secondsUntilNextTap(sinceLastTap: 0.2, distance: 2.0) - 0.3) < 1e-9)
+    #expect(GeigerRate.secondsUntilNextTap(sinceLastTap: 0.2, distance: 0.5) <= 0)
+    #expect(GeigerRate.pollSeconds <= 0.05)
+}
+
+/// Step 70: with no `play` / `setApproach` for 2 s the loop is stale and stops itself; a sweep's
+/// turnaround frames (≈ every 0.5 s) never let it go stale.
+@Test func geigerLoopGoesStaleWithoutUpdates() {
+    #expect(!GeigerRate.isStale(sinceRefresh: 0))
+    #expect(!GeigerRate.isStale(sinceRefresh: 0.5))
+    #expect(!GeigerRate.isStale(sinceRefresh: 1.99))
+    #expect(GeigerRate.isStale(sinceRefresh: 2.0))
+    #expect(GeigerRate.isStale(sinceRefresh: .nan))
+}
+
+/// Step 70: an obstacle receding past the centre zone's enter + hysteresis (2.15 m) always
+/// clears it with exactly one `.stop`, and nothing chatters while it hovers inside the band.
+@Test func centreZoneClearsPastHysteresisWithoutChatter() {
+    let decider = CueDecider()
+    var t: Double = 0
+    func step(_ c: Float) -> CueOutput? {
+        t += 1.0 / 30
+        return decider.update(LaneReport(grid: LaneGrid(head: [4, 4, 4], torso: [4, c, 4], centerDepth: c),
+                                         isTrusted: true, timestamp: t, depthAvailable: true), now: t)
+    }
+    #expect(step(1.9) == .fire(.centerApproach(distance: 1.9)))
+    var outputs: [CueOutput] = []
+    for i in 0..<60 { if let o = step(i % 2 == 0 ? 2.05 : 2.14) { outputs.append(o) } }
+    #expect(outputs.allSatisfy { if case .updateCenter = $0 { return true } else { return false } })
+    #expect(step(2.2) == .stop)
+    for _ in 0..<30 { #expect(step(2.2) == nil) }
+    #expect(decider.active == .clear)
+}

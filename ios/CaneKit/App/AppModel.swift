@@ -818,7 +818,15 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(wait))
             guard let self, self.torchProbing else { return }
             self.torchProbing = false
+            // Step 70: the route ended, or the walker used the switch, during the probe second
+            // (`releaseAppTorch` / a walker `setTorch` clear `torchLitByApp`): never relight.
             let lit = self.lowLight.endProbe(now: self.lastReportTime)
+            guard self.torchLitByApp, self.nav.isNavigating else {
+                self.torchConfirmationMuted = false
+                if lit { self.lightState = .lit }
+                self.logger.event("light", ["action": "probe_abandoned", "lux": self.ambientLux ?? -1])
+                return
+            }
             if lit {
                 self.lightState = .lit
                 self.torchLitByApp = false
@@ -848,6 +856,14 @@ final class AppModel {
     /// is spoken (the walker was told it went on). Callers: `updateLowLight` on `didExitDark`,
     /// `stopRoute`, `endRouteQuietly`, arrival (`wireNav`).
     private func releaseAppTorch() {
+        // Step 70: a pending probe must not relight it — and it must end the policy's probe
+        // here, because the probe task returns early once `torchProbing` is false (leaving
+        // `LowLightPolicy` stuck "probing" would stop every later dead-zone probe).
+        if torchProbing {
+            torchProbing = false
+            _ = lowLight.endProbe(now: lastReportTime)
+            torchConfirmationMuted = false
+        }
         guard torchLitByApp else { return }
         setTorch(false, byApp: true)
         logLight()
@@ -1679,19 +1695,20 @@ final class AppModel {
     /// Re-arms itself on every change (`withObservationTracking` fires once). The controller ignores
     /// it when no activity is running (voice never starts one) and when nothing changed.
     /// Caller: `start()`.
+    ///
+    /// ⚠ Step 70: ONE `withObservationTracking` reads all three properties. Two separate trackings
+    /// each re-armed both on every change while the other one stayed live, so the observer count
+    /// grew like Fibonacci per voice interaction and after a few queries froze the main actor
+    /// (depth, haptics and speech all run there).
     private func observeVoiceForIsland() {
         guard let voiceInput, let conversation else { return }
-        let listening = withObservationTracking {
-            voiceInput.isListening || voiceInput.isStarting
+        let phase = withObservationTracking {
+            (listening: voiceInput.isListening || voiceInput.isStarting,
+             thinking: conversation.isProcessing)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observeVoiceForIsland() }
         }
-        let thinking = withObservationTracking {
-            conversation.isProcessing
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in self?.observeVoiceForIsland() }
-        }
-        liveActivity.setVoicePhase(listening: listening, thinking: thinking)
+        liveActivity.setVoicePhase(listening: phase.listening, thinking: phase.thinking)
     }
 
     private func observeLaunchHealth() {
@@ -1855,6 +1872,10 @@ final class AppModel {
             // Put GPS back if the background branch stopped it, so the card never reads "Off" on a
             // screen somebody is looking at. Idempotent when it is already running.
             location.start()
+            // Step 70: a denial mid-route went through `location.stop()` → `setNavigating(false)`,
+            // dropping the background session while the route ran on; re-granted in Settings, GPS
+            // then died at the next screen lock. Re-assert the route's mode (idempotent).
+            location.setNavigating(nav.isNavigating)
             // Step 64: foreground again; sensing is unknown until the next GPS fix sees trusted depth.
             liveActivity.setSensors(appActive: true, depthTrusted: false)
             // Review round: a Live Activity request made while locked (the indoor handover) runs now.
@@ -2442,16 +2463,21 @@ final class AppModel {
                     && (self.bothCameras.backConnected || self.bothCameras.frontConnected)
                 if !running {
                     await self.bothCameras.stop()
-                    self.depth.resume()
-                    self.haptics.resume()
-                    self.hazards.start()
-                    if self.faceHeadTrackingEnabled { self.faceHead.start() }
+                    // Step 70: backgrounded while this awaited — `.active` → `resumeARKitPipelines`
+                    // owns the restart; resuming ARKit in the background ran it there.
+                    let foreground = UIApplication.shared.applicationState == .active
+                    if foreground {
+                        self.depth.resume()
+                        self.haptics.resume()
+                        self.hazards.start()
+                        if self.faceHeadTrackingEnabled { self.faceHead.start() }
+                    }
                     self.applyingBothCameras = true
                     self.bothCamerasEnabled = false
                     self.applyingBothCameras = false
                     let why = self.bothCameras.lastError ?? "The cameras did not start."
                     self.routeError = why
-                    self.speech.say("\(why) Obstacle detection is back on.", .nav, ttl: 12)
+                    if foreground { self.speech.say("\(why) Obstacle detection is back on.", .nav, ttl: 12) }
                     self.logger.event("both_cameras", ["action": "start_failed_recovered",
                                                        "why": why])
                 } else if let error = self.bothCameras.lastError {
@@ -2464,6 +2490,14 @@ final class AppModel {
             serializeBothCameras { [weak self] in
                 guard let self else { return }
                 await self.bothCameras.stop()
+                // Step 70: locked while `stop()` awaited — the `.active` transition
+                // (`resumeARKitPipelines`) restarts ARKit; here it would run in the background and
+                // then report a false "did not restart" at `.safety`.
+                guard UIApplication.shared.applicationState == .active else {
+                    self.logger.event("both_cameras", ["action": "stop", "thermal": thermal,
+                                                       "hardware_cost": cost, "background": true])
+                    return
+                }
                 // ARKit comes back exactly as it was: `resume()` keeps the world map and does not
                 // reset tracking, and the hazard scanner restarts with it.
                 self.depth.resume()
@@ -2482,7 +2516,7 @@ final class AppModel {
                 // must not wait 2 s for it.
                 Task { [weak self] in
                     try? await Task.sleep(for: .seconds(2))
-                    guard let self else { return }
+                    guard let self, UIApplication.shared.applicationState == .active else { return }
                     let back = self.depth.isRunning && self.depth.fps > 0
                     self.logger.event("both_cameras", ["action": "depth_after",
                                                        "depth_fps": Self.round1(self.depth.fps),
@@ -3545,6 +3579,9 @@ final class AppModel {
     /// "Route stopped.", logs `route {action: stop}` and pushes the idle status to the watch.
     /// Speaks even with no route running (it doubles as "cancel whatever I asked for").
     func stopRoute() {
+        // Step 70: Stop after arrival (the walker is at the door, the arrival task is awaiting the
+        // step count) must not cancel the arrival summary nor close the cloud walk as "stopped".
+        let arrivedAlready = nav.arrived && !nav.isNavigating
         indoor.stop(reason: "stop_route")    // Step 62: Stop route ends the indoor leg too
         stopSimulatedWalk()
         cancelRouteBuild()
@@ -3558,7 +3595,7 @@ final class AppModel {
                              lat: location.fix?.coordinate.latitude,
                              lng: location.fix?.coordinate.longitude)
         }
-        routeSessionGeneration &+= 1
+        if !arrivedAlready { routeSessionGeneration &+= 1 }
         nav.stop()
         activeRouteName = nil
         finishSensorModeRoute()
@@ -3578,10 +3615,12 @@ final class AppModel {
         // Closed as `stopped`, not `arrived`: the distinction is the whole point of the column.
         // `trip.stop()` above is fire-and-forget, so these are the numbers as of this moment —
         // the same ones the arrival card would show.
-        cloud.endTrip(outcome: "stopped", elapsed: trip.elapsed, distanceM: trip.distanceM,
-                      steps: trip.steps, stepSource: trip.stepSource,
-                      waypointsReached: nav.waypointIndex, batteryPct: batteryPercent,
-                      spokenSummary: nil, end: location.fix)
+        if !arrivedAlready {
+            cloud.endTrip(outcome: "stopped", elapsed: trip.elapsed, distanceM: trip.distanceM,
+                          steps: trip.steps, stepSource: trip.stepSource,
+                          waypointsReached: nav.waypointIndex, batteryPct: batteryPercent,
+                          spokenSummary: nil, end: location.fix)
+        }
         pushStatusToWatch()
     }
 
@@ -4502,7 +4541,10 @@ final class AppModel {
         family.fall(lat: location.fix?.coordinate.latitude,
                     lng: location.fix?.coordinate.longitude,
                     note: "Possible fall: the cane went over and stayed down.")
-        speech.say("Possible fall detected. Telling your family.", .nav, ttl: 10)
+        // Step 70: only claim the family is being told when a client exists to tell them.
+        speech.say(family.isConfigured ? "Possible fall detected. Telling your family."
+                                       : "Possible fall detected. Family alerts are not set up.",
+                   .nav, ttl: 10)
         logger.event("fall", ["impact_g": fall.impactG, "rest_tilt": fall.restTiltDegrees,
                               "ar_t": fall.at])
     }

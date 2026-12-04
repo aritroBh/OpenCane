@@ -89,7 +89,7 @@ struct EmergencyConfirmTests {
     /// same filter ProfilePage used inline before it moved here.
     @Test func digitsForTelKeepPlusAndNumbers() {
         #expect(EmergencyConfirm.telDigits("+1 (925) 791-8082") == "+19257918082")
-        #expect(EmergencyConfirm.telDigits("555-0100 ext. 9") == "5550100" + "9")
+        #expect(EmergencyConfirm.telDigits("555-0100 ext. 9") == "5550100")   // Step 70: extension dropped
         #expect(EmergencyConfirm.telDigits("") == "")
         #expect(EmergencyConfirm.telDigits("no number") == "")
     }
@@ -129,4 +129,22 @@ struct EmergencyConfirmTests {
         let lateRestart = late.restartWindow(now: 9)        // lapsed: nothing to restart
         #expect(!lateRestart)
     }
+}
+
+/// Step 70: only ASCII digits dial, and an extension is not glued onto the number (the dialler
+/// would ring a different, longer number). Non-ASCII digits (Arabic-Indic, superscripts) are dropped.
+@Test func telDigitsStopsAtAnExtensionAndKeepsOnlyASCIIDigits() {
+    #expect(EmergencyConfirm.telDigits("+1 (555) 010-0199 ext. 2") == "+15550100199")
+    #expect(EmergencyConfirm.telDigits("555-010-0199 x12") == "5550100199")
+    #expect(EmergencyConfirm.telDigits("555 010 0199, 3") == "5550100199")
+    #expect(EmergencyConfirm.telDigits("555²") == "555")
+    #expect(EmergencyConfirm.telDigits("٥٥٥") == "")
+}
+
+/// Step 70: a "+" typed after a space, or behind the bidi marks Contacts wraps a pasted number in,
+/// still dials internationally.
+@Test func telDigitsKeepsPlusAfterLeadingJunk() {
+    #expect(EmergencyConfirm.telDigits(" +44 20 7946 0958") == "+442079460958")
+    #expect(EmergencyConfirm.telDigits("\u{202A}+44 20 7946 0958\u{202C}") == "+442079460958")
+    #expect(EmergencyConfirm.telDigits("+") == "")
 }

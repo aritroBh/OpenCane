@@ -140,7 +140,7 @@ public struct CueThresholds: Sendable, Equatable {
     /// Minimum seconds between two head fires (onset → band, band → band).
     public var headRefireMinGap: TimeInterval = 1.5
     /// Seconds of continuous *trusted* clear (head zone inactive) that end a head episode. A
-    /// sweep frame restarts the clock.
+    /// sweep frame freezes the clock (never restarts it, never ends the episode).
     public var headClearSeconds: TimeInterval = 2.0
 
     /// Creates the spec thresholds (1.5 / 2.0 / 0.5 / 1.2 / 0.15 m, 0.4 / 1.0 / 1.5 s; head
@@ -160,6 +160,47 @@ public enum GeigerRate {
         guard distance.isFinite, distance > 0 else { return 2 }
         let hz = 4.0 / Double(distance)
         return min(8, max(2, hz))
+    }
+
+    /// Step 70: the per-tap intensity of the approach loop, moved here from `HapticPlayer` so it
+    /// is pinned by a test: 0.6 at ≥ 2 m rising linearly to 1.0 at ≤ 0.5 m (the same span as the
+    /// rate ramp), 0.6 for a non-finite distance. Never NaN, never outside 0.6…1.0.
+    /// - Parameter distance: centre-lane distance, metres.
+    /// - Returns: Core Haptics intensity-control value 0.6…1.0.
+    /// Pinned by `geigerIntensityIsMonotonicAndBounded`.
+    public static func intensity(distance: Float) -> Float {
+        guard distance.isFinite else { return 0.6 }
+        let ramp = min(1, max(0, (2.0 - distance) / 1.5))
+        return 0.6 + 0.4 * ramp
+    }
+
+    /// Step 70: the loop polls at most this long (s) between checks, so the tap period follows a
+    /// distance change within ~50 ms. Before, the loop slept a whole period chosen at the previous
+    /// tap: an obstacle that jumped from 2 m to 0.5 m kept the 2 Hz cadence for up to 0.5 s.
+    public static let pollSeconds: Double = 0.05
+
+    /// Step 70: the loop stops itself when no `play` / `setApproach` refreshed it for this long
+    /// (s). `CueDecider` emits nothing for a frame without depth or a sweep, and outside a route
+    /// nothing stops the loop after an AR interruption — it ticked on forever at the last
+    /// distance. A cane sweep leaves trusted frames at every turnaround (≈ 2 per second), so 2 s
+    /// never cuts a live approach; the next `updateCenter` restarts the loop.
+    public static let staleAfterSeconds: Double = 2.0
+
+    /// Step 70: seconds until the next Geiger tap is due at the current distance; ≤ 0 = tap now.
+    /// - Parameters:
+    ///   - sinceLastTap: seconds since the previous tap (`.infinity` before the first).
+    ///   - distance: the current centre distance, metres.
+    /// Pinned by `geigerNextTapFollowsTheCurrentDistance`.
+    public static func secondsUntilNextTap(sinceLastTap: Double, distance: Float) -> Double {
+        1.0 / hertz(distance: distance) - sinceLastTap
+    }
+
+    /// Step 70: the approach loop's input is stale (no refresh for `staleAfterSeconds`).
+    /// - Parameters:
+    ///   - sinceRefresh: seconds since the last `play(.centerApproach)` / `setApproach`.
+    /// Pinned by `geigerLoopGoesStaleWithoutUpdates`.
+    public static func isStale(sinceRefresh: Double) -> Bool {
+        !(sinceRefresh < staleAfterSeconds)
     }
 }
 

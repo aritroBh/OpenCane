@@ -292,7 +292,16 @@ nonisolated final class DepthFrameProcessor: NSObject, ARSessionDelegate, @unche
             if case .normal = frame.camera.trackingState { return true }
             return false
         }()
-        trackTilt(frame)   // every frame: the pose is gravity-aligned even mid-sweep (Muse); the EMA smooths the sweep
+        // Step 70: no pose yet (`.notAvailable`: identity transform) means no tilt and no ground
+        // path — an identity pose seeded the tilt EMA at 0° (a 45° cane read as level, passing
+        // `groundUsable`) and projected ground samples as if the camera were level.
+        let hasPose: Bool = {
+            if case .notAvailable = frame.camera.trackingState { return false }
+            return true
+        }()
+        if hasPose {
+            trackTilt(frame)   // every frame: the pose is gravity-aligned even mid-sweep (Muse); the EMA smooths the sweep
+        }
         // Step 49: ARKit's ambient light estimate (lux) rides on every report, raw; `AppModel`'s
         // `LowLightPolicy` smooths and debounces it. nil when ARKit gives none (light estimation
         // is on by default in `ARWorldTrackingConfiguration`; the simulator never runs ARKit).
@@ -337,7 +346,10 @@ nonisolated final class DepthFrameProcessor: NSObject, ARSessionDelegate, @unche
         // frames under the ground path's own, looser gyro gate (`groundSweepThreshold`), so the
         // fastest part of a sweep never uses up confirmation slots but the turnarounds and
         // slow sweeps all count.
-        if s.groundHazardsEnabled {
+        if s.groundHazardsEnabled, !hasPose {
+            // Keep the confirmer's state; this frame simply does not count (Step 70).
+            lastGroundHazard = nil
+        } else if s.groundHazardsEnabled {
             trackWalk(frame)
             // Only with a mount-like camera aim (MountTilt.groundUsable, 0-15 deg down): hand-held
             // at a desk it called desk edges a hole (first real-phone test).

@@ -91,7 +91,6 @@ final class HazardLog {
         // Temporal/spatial debounce: suppress rapid sensor jitter (< 3.0s between records of the
         // same kind or same feature family at the same physical fix).
         if let last = records.last, now - last.time < 3.0 {
-            let sameKindOrText = last.kind == kind || (last.text == text)
             let lastFamily = GroundHazardKind(rawValue: last.kind)
             let thisFamily = GroundHazardKind(rawValue: kind)
             let sameFamily = (lastFamily != nil && thisFamily != nil && lastFamily!.isSameFamily(as: thisFamily!))
@@ -101,8 +100,12 @@ final class HazardLog {
                 abs(last.latitude - (fix?.coordinate.latitude ?? 0)) < 0.00005 &&
                 abs(last.longitude - (fix?.coordinate.longitude ?? 0)) < 0.00005
 
-            // Suppress if exact same kind/text within 3s, OR same feature family at the same GPS fix
-            if sameKindOrText || (sameFamily && sameCoord) {
+            // Step 70: same kind alone dropped a *different* hazard of that kind anywhere (two
+            // signs, two vision hazards 3 s apart: both spoken, only the first recorded). Now:
+            // same text, or same kind at the same fix (or with no fix to tell them apart), or the
+            // same feature family at the same fix.
+            let sameKindHere = last.kind == kind && (sameCoord || !bothHaveFix)
+            if last.text == text || sameKindHere || (sameFamily && sameCoord) {
                 return nil
             }
         }

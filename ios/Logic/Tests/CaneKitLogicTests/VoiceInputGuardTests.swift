@@ -139,4 +139,43 @@ struct VoiceInputGuardTests {
         #expect(staleSession == .ignored)
         #expect(pendingGuard.state == .idle)
     }
+
+    /// Step 70: the first engine start runs synchronously after the grant, before any route
+    /// notification can be delivered, so the held snapshot can still say "no input" while the
+    /// engine already has a usable format. Only that benign `none -> usable` settle on the same
+    /// output is taken from the live sample; every other difference keeps the held route so the
+    /// route observer (which compares against the same held route) still stops capture.
+    @Test("startup route promotes only the benign none-to-usable settle")
+    func startupRoutePromotesOnlyBenignSettle() {
+        let pending = SoundRecognitionRoute(output: healthy.output, input: "none",
+                                            inputQuality: .unavailable)
+        #expect(VoiceInputGuard.startupRoute(held: pending, live: healthy) == healthy)
+        #expect(VoiceInputGuard.startupRoute(held: healthy, live: healthy) == healthy)
+
+        let otherOutput = SoundRecognitionRoute(output: "BluetoothA2DP[uid-pods|AirPods]",
+                                                input: healthy.input, inputQuality: .usable)
+        #expect(VoiceInputGuard.startupRoute(held: pending, live: otherOutput) == pending)
+
+        let otherMic = SoundRecognitionRoute(output: healthy.output, input: "USBAudio[uid-usb|Mic]",
+                                             inputQuality: .usable)
+        #expect(VoiceInputGuard.startupRoute(held: healthy, live: otherMic) == healthy)
+
+        let hfp = SoundRecognitionRoute(output: healthy.output, input: "BluetoothHFP[AirPods]",
+                                        inputQuality: .hfp)
+        #expect(VoiceInputGuard.startupRoute(held: pending, live: hfp) == pending)
+        #expect(VoiceInputGuard.startupRoute(held: healthy, live: pending) == healthy)
+    }
+
+    /// The promoted route is accepted by the lifecycle, the stale one is not.
+    @Test("promoted startup route lets recognition go live")
+    func promotedStartupRouteGoesLive() {
+        let pending = SoundRecognitionRoute(output: healthy.output, input: "none",
+                                            inputQuality: .unavailable)
+        var guardState = VoiceInputGuard()
+        _ = guardState.beginStart()
+        #expect(guardState.sessionStarted(route: pending) == .continueRunning)
+        let route = VoiceInputGuard.startupRoute(held: pending, live: healthy)
+        #expect(guardState.recognitionStarted(route: route) == .continueRunning)
+        #expect(guardState.state == .listening(route: healthy))
+    }
 }

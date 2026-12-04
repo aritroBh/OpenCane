@@ -140,3 +140,16 @@ private func steady(from: TimeInterval, seconds: TimeInterval, g: Double,
     #expect(nan == nil)
     #expect(inf == nil)
 }
+
+/// Step 70: one low-g sample during a sweep is not free fall. Before the fix the detector stayed in
+/// `.falling` for the whole impact window after a single dip, so a cane-tip strike up to 1 s later
+/// followed by the walker standing still with the phone tilted reported a fall to the family.
+@Test func aSingleLowGDipThenALaterTapIsNotAFall() {
+    var detector = FallDetector()
+    var samples = steady(from: 0, seconds: 1, g: 1.0, tilt: 45)
+    samples.append((1.05, 0.4, 45))                                    // one-sample dip
+    samples += steady(from: 1.10, seconds: 0.3, g: 1.0, tilt: 45)      // back to normal gravity
+    samples.append((1.45, 3.0, 55))                                    // tip strike
+    samples += steady(from: 1.50, seconds: 2.5, g: 1.0, tilt: 55)      // standing still, mount tilted
+    #expect(run(samples, detector: &detector).isEmpty)
+}

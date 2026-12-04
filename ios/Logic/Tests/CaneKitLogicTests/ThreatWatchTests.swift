@@ -91,3 +91,28 @@ import Testing
     #expect(event.extra?["threat_term"] == .string("gun"))
     #expect(event.lat == 40.1)
 }
+
+/// Step 70: "blade" is a threat word, but a scene describer says "blades of grass" and "fan
+/// blades" far more often than it sees a blade weapon — each would have emailed the family a
+/// possible robbery. The plurals added earlier in Step 70 made "blades of grass" match.
+@Test func everydayBladesAndKnivesDoNotAlert() {
+    for text in ["The path is lined with blades of grass.",
+                 "A tall blade of grass by the curb.",
+                 "Ceiling fan blades are turning overhead.",
+                 "Wind turbine blades in the distance.",
+                 "A razor blade dispenser on the shelf.",
+                 "Wiper blades on a parked car.",
+                 "A table set with knives and forks."] {
+        #expect(ThreatWatch.sighting(in: text) == nil, "\(text)")
+    }
+    #expect(ThreatWatch.sighting(in: "A man is holding a blade.")?.term == "blade")
+}
+
+/// Step 70 (review): a harmless phrase hides only itself, not the whole reply. The benign list now
+/// holds park words ("blades of grass"), and a describer that mentions the lawn in the same reply
+/// as a gun must still raise the alert.
+@Test func aHarmlessPhraseDoesNotHideARealWeapon() {
+    #expect(ThreatWatch.sighting(in: "A man with a gun stands on the blades of grass.")?.term == "gun")
+    #expect(ThreatWatch.sighting(in: "Ceiling fan blades. Someone is holding a knife.")?.term == "knife")
+    #expect(ThreatWatch.sighting(in: "A table set with a knife and fork.") == nil)
+}

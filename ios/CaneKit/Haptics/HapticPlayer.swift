@@ -35,7 +35,7 @@
 //  invokes `resetHandler` / `stoppedHandler` on its own internal queue, so those closures touch
 //  no state: they capture only Sendable values (the stop reason's raw `Int`) and hop with
 //  `Task { @MainActor in … }` (hard rule 1). The Geiger loop is an unstructured `Task` that
-//  inherits the main actor; its `Task.sleep` yields main between taps.
+//  inherits the main actor; its `Task.sleep` (≤ 50 ms per pass, Step 70) yields main between taps.
 //
 //  Invariants: at most one Geiger loop (`approachTask`); `silenced` and an unhealthy engine
 //  suppress rendering but `rendering` still reflects the decided cue (so the UI and the watch
@@ -50,7 +50,9 @@
 //  `AppModel.speakStatus` (`StatusSummary`) / `ConversationCoordinator` (`isHealthy`), the cue
 //  router's `phoneCannotBuzz` (`isHealthy`, `silenced`), the `start` trip-log record
 //  (`haptics`, `haptics_error`).
-//  Tests: `CueDeciderTests.geigerRateScalesWithInverseDistance` (the rate curve),
+//  Tests: `CueDeciderTests.geigerRateScalesWithInverseDistance` (the rate curve), Step 70's
+//  `geigerIntensityIsMonotonicAndBounded`, `geigerNextTapFollowsTheCurrentDistance` and
+//  `geigerLoopGoesStaleWithoutUpdates` (the loop's intensity, cadence and 2 s staleness stop),
 //  `NavSupportTests` (what "the phone cannot buzz" triggers), and
 //  `CaneKitUITests.testHapticTestButtonsAndSilenceToggle` (buttons + silence; the simulator has no
 //  Taptic Engine, so the feel itself is a device test).
@@ -121,6 +123,9 @@ final class HapticPlayer {
     @ObservationIgnored private var approachTask: Task<Void, Never>?
     /// Latest centre-obstacle distance (m) the loop reads each tick to set rate and intensity.
     @ObservationIgnored private var approachDistance: Float = 2
+    /// `systemUptime` (s) of the last `play(.centerApproach)` / `setApproach`; the loop stops
+    /// itself once this is `GeigerRate.staleAfterSeconds` old (Step 70).
+    @ObservationIgnored private var approachRefreshedAt: TimeInterval = 0
     /// The app wants haptics on (set by `start`, cleared by `stop`). Gates `resume` and the
     /// reset-handler rebuild so an intentionally stopped engine is not revived.
     @ObservationIgnored private var wantsRunning = false
@@ -241,6 +246,13 @@ final class HapticPlayer {
         let interrupted = CHHapticEngine.StoppedReason.audioSessionInterrupt.rawValue
         guard reasonCode != suspended, reasonCode != interrupted else { return }
         lastError = "Haptic engine stopped (\(reasonCode))"
+        scheduleRetry()
+    }
+
+    /// Bounded restart (5 tries, 1 s apart, never two loops at once). Callers: `engineStopped`
+    /// and, Step 70, a failed `fire` / `fireTap` — one transient player error used to leave the
+    /// cane silent until the next scene-phase change, and the screen stays on for a whole walk.
+    private func scheduleRetry() {
         guard !retrying else { return }
         retrying = true
         Task { @MainActor [weak self] in
@@ -345,6 +357,7 @@ final class HapticPlayer {
         case .head: fire(headPlayer)
         case .centerApproach(let d):
             approachDistance = d
+            approachRefreshedAt = ProcessInfo.processInfo.systemUptime   // Step 70: staleness clock
             startApproachLoopIfNeeded()
         }
     }
@@ -368,6 +381,7 @@ final class HapticPlayer {
     /// Caller: `AppModel.handle` on `CueDecider`'s `.updateCenter`.
     func setApproach(distance: Float) {
         approachDistance = distance
+        approachRefreshedAt = ProcessInfo.processInfo.systemUptime       // Step 70: staleness clock
         rendering = .center
         if !silenced, isHealthy { startApproachLoopIfNeeded() }
     }
@@ -395,26 +409,43 @@ final class HapticPlayer {
             // every cue to mirror the warning to the watch and speech channel.
             isHealthy = false
             stopApproachLoop()
+            scheduleRetry()                   // Step 70
         }
     }
 
     // MARK: Geiger loop
 
-    /// Start the centre-approach loop unless one is running. Each tick (main actor) reads
-    /// `approachDistance`, fires one tap at intensity 0.6 (≥ 2 m) … 1.0 (≤ 0.5 m), then sleeps
-    /// 1 / `GeigerRate.hertz(distance:)` s (2 Hz at 2 m … 8 Hz at 0.5 m, from CaneKitLogic).
-    /// Runs until cancelled by `stopApproachLoop` (or `self` is gone at the top of a tick).
+    /// Start the centre-approach loop unless one is running. Each pass (main actor) reads
+    /// `approachDistance`; when `GeigerRate.secondsUntilNextTap` says a tap is due it fires one at
+    /// `GeigerRate.intensity(distance:)` (0.6 at ≥ 2 m … 1.0 at ≤ 0.5 m), else it sleeps the
+    /// remainder, at most `GeigerRate.pollSeconds` (50 ms). Step 70: the period now follows the
+    /// *current* distance — it used to sleep a whole period picked at the previous tap, so a jump
+    /// from 2 m to 0.5 m kept the 2 Hz cadence for up to 0.5 s. Step 70: the loop also ends itself
+    /// once `approachRefreshedAt` is `GeigerRate.staleAfterSeconds` (2 s) old: no depth, a long
+    /// sweep or an AR interruption outside a route stop the reports, and the loop used to tick on
+    /// at the last distance forever. The next `play` / `setApproach` restarts it.
+    /// Runs until cancelled by `stopApproachLoop`, it goes stale, or `self` is gone.
     private func startApproachLoopIfNeeded() {
         guard approachTask == nil else { return }
         approachTask = Task { [weak self] in
+            var lastTap = -Double.infinity
             while !Task.isCancelled {
                 guard let self else { return }
-                // Intensity 0.6 at 2 m → 1.0 at 0.5 m, tracking the rate ramp.
+                let now = ProcessInfo.processInfo.systemUptime
+                if GeigerRate.isStale(sinceRefresh: now - self.approachRefreshedAt) {
+                    // Still the current loop: no suspension since the cancellation check above.
+                    self.approachTask = nil
+                    if self.rendering == .center { self.rendering = .clear }
+                    return
+                }
                 let d = self.approachDistance
-                let hz = GeigerRate.hertz(distance: d)
-                let intensity = Float(0.6 + 0.4 * min(1, max(0, (2.0 - Double(d)) / 1.5)))
-                self.fireTap(intensity: intensity)
-                try? await Task.sleep(for: .seconds(1.0 / hz))
+                let wait = GeigerRate.secondsUntilNextTap(sinceLastTap: now - lastTap, distance: d)
+                if wait <= 0 {
+                    lastTap = now
+                    self.fireTap(intensity: GeigerRate.intensity(distance: d))
+                    continue
+                }
+                try? await Task.sleep(for: .seconds(min(wait, GeigerRate.pollSeconds)))
             }
         }
     }
@@ -438,6 +469,7 @@ final class HapticPlayer {
             lastError = "Haptic tap: \(error.localizedDescription)"
             isHealthy = false
             stopApproachLoop()
+            scheduleRetry()                   // Step 70
         }
     }
 

@@ -1,5 +1,20 @@
 # LIVE TRACKER — Sun Sep 13 (updated as work lands; newest first)
 
+- [ ] Step 70 — idea-fair bug sweep (Fri Dec 4; CHANGELOG "Step 70")
+  - [x] 8 parallel reviewers; every finding re-read; Logic fixes test-first (951 green on Linux Swift 6.2 after the second pass).
+  - [x] Safety: voice-island observer freeze, settings classifier, stop phrases, fall false
+    positive, safety speech under voice hold, NearHold head-only cold start, ThreatWatch, tel digits.
+  - [x] Reliability: GPS denied/re-grant/restart, arrival hint, stop-at-arrival, torch probe, Both
+    cameras background, haptic retry, recogniser error, depth ordering, cloud trip race, voice cache.
+  - [x] Haptics: Geiger follows the current distance; loop stops after 2 s stale. Island: 120 s heartbeat,
+    trailing re-send of refused pushes, VoiceOver labels (939 green).
+  - [x] Second pass: UI honesty + accessibility sizes, places (ECEB / Foellinger / Altgeld, already-there,
+    MapKit errors), watch status retry, voice lease, leftovers (seed fix, dual-camera teardown, gen.sh).
+  - [ ] Walk the three new OSM entrances (ECEB, Foellinger, Altgeld).
+  - [ ] `make sim uitest e2e` on the Mac (app code was not compiled in this session).
+  - [ ] Owner: check the local Secrets.plist has no `SUPABASE_SECRET_KEY`; confirm the +1 925 test number is yours.
+  - [!] Muse / Antigravity review: not installed in this session.
+  - [ ] Device walk.
 - [x] Step 69 — adversarial audit hardening (Tue Sep 22)
   - [x] Seeded geofence finding fixed: full reported accuracy must fit inside the arrival fence; the
     `withKnownIssue` is removed and the 1,000-walk campaign is a hard assertion.

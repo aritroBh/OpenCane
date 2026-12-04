@@ -34,7 +34,7 @@
 //  the Action Button's empty `TalkToOpenCaneIntent`) and `AppModel.startVoiceInput()` (AirPods
 //  double nod — start only, never a toggle). AppModel installs `onTranscriptionFinalized` (→
 //  `ConversationCoordinator.handleQuery`, then `finishProcessing()`), `shouldRestorePlaybackSession`
-//  (false while `SoundWatcher` owns the microphone) and `onEvent` (→ trip log), and forwards every
+//  (false while `SoundWatcher` owns the microphone; no longer gates teardown, Step 70) and `onEvent` (→ trip log), and forwards every
 //  dispatched line from `SpeechQueue.onDispatch` to `noteDispatched`. This engine installs
 //  `SpeechQueue.onSpeakingChanged` itself. GuideCard reads `isListening`.
 //
@@ -263,8 +263,10 @@ final class VoiceInputEngine {
     /// Delivered on the main actor when transcription is finalized with a non-empty prompt. The
     /// owner must call `finishProcessing()` when its reply is done so `state` leaves `.processing`.
     var onTranscriptionFinalized: ((String) -> Void)?
-    /// Checked on teardown; returns false if another microphone feature (SoundWatcher) is live.
-    /// nil (not wired) is treated as true: the session is restored to `.playback`.
+    /// Returns false if another microphone feature (SoundWatcher) is live. Step 70: no longer read
+    /// on teardown — a lease this engine acquired is always released (the lease is exclusive, so
+    /// SoundWatcher cannot hold the session while we do, and skipping the release leaked it).
+    /// Kept because `AppModel` wires it; nothing in this engine reads it now.
     var shouldRestorePlaybackSession: (() -> Bool)?
     /// Diagnostics for the trip log: `("voice_start" | "voice_end", fields)`. Wired by `AppModel`
     /// to `logger.event`. Field names never include `t` or `kind` (`TripLogRecord` owns those).
@@ -589,7 +591,11 @@ final class VoiceInputEngine {
             if case .stop = decision { fail(with: failureMessage(for: decision)) }
             return
         }
-        let liveRoute = speech.microphoneRouteSnapshot
+        // Step 70: settle against a live sample, not the grant-time snapshot. Attempt 0 runs in the
+        // same main-actor turn as the grant, so no route notification has updated the held route:
+        // a first AirPods press whose input appeared after `setActive` was refused as "unavailable"
+        // even though the engine had just read a usable format (`VoiceInputGuard.startupRoute`).
+        let liveRoute = speech.settledMicrophoneRouteSnapshot()
         let recognitionDecision: VoiceInputDecision
         if let liveRoute {
             recognitionDecision = lifecycle.recognitionStarted(route: liveRoute)
@@ -637,7 +643,17 @@ final class VoiceInputEngine {
             state = .recognizing(partialText: text)
         }
         if let error {
-            _ = error
+            // Step 70: the doc above promised that an error after a good transcript still answers
+            // the question, but every error cleared the words and spoke the failure line — and an
+            // unasked window (launch / follow-up) that ended on Speech's "no speech" error spoke it
+            // too instead of closing silently. Words heard → submit them; nothing heard in an
+            // unasked window → the normal silent empty close; otherwise the failure line.
+            let heardWords = !latestTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if heardWords || listenKind != .press {
+                onEvent?("voice_recognition_error", ["error": error, "heard_words": heardWords])
+                stopListeningAndSubmit(reason: "error")
+                return
+            }
             let decision = lifecycle.recognitionFailed()
             if case .stop = decision { fail(with: failureMessage(for: decision)) }
         } else if isFinal {
@@ -808,7 +824,7 @@ final class VoiceInputEngine {
     /// The one teardown for every exit (submit, silence, cap, final, error, cancel, failed start,
     /// format-retry wait): release the speech hold, stop the end ticker and any format retry,
     /// remove the tap and stop the engine, end and cancel recognition, give the microphone lease
-    /// back (unless `shouldRestorePlaybackSession` says SoundWatcher still needs `.playAndRecord`),
+    /// back whenever this engine acquired it (Step 70: unconditionally),
     /// and restore the beacon to `previousBeaconEnabled`. Safe to call when nothing was started.
     /// Does not change `state` — callers set it.
     private func cleanupAudioPipeline() {
@@ -847,12 +863,16 @@ final class VoiceInputEngine {
         // queued guidance immediately, so doing it first could make the recognizer hear OpenCane's
         // own line while the `.playAndRecord` engine is still live.
         if microphoneLeaseAcquired {
-            let mayRestore = shouldRestorePlaybackSession.map { $0() } ?? true
-            if mayRestore {
-                // SpeechQueue keeps the owner and schedules bounded retries if this restore fails,
-                // including the route-callback case where its snapshot is already nil.
-                _ = speech.setMicrophoneEnabled(false, owner: .voiceInput)
-            }
+            // Step 70: always give back a lease this engine holds. The lease is exclusive
+            // (`SpeechQueue.setMicrophoneEnabled` refuses a second owner), so while we held it
+            // SoundWatcher cannot own the session; skipping the release when
+            // `shouldRestorePlaybackSession` said false (e.g. a stale `sessionHeld` flag) left
+            // `.voiceInput` as owner for good: the session stuck on `.playAndRecord` (call-quality
+            // AirPods, no HRTF beacon) and SoundWatcher refused forever. A release with the
+            // `.voiceInput` owner is refused harmlessly if the other feature owns the lease.
+            // SpeechQueue keeps the owner and schedules bounded retries if this restore fails,
+            // including the route-callback case where its snapshot is already nil.
+            _ = speech.setMicrophoneEnabled(false, owner: .voiceInput)
             microphoneLeaseAcquired = false
         }
 

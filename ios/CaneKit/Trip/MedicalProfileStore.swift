@@ -78,11 +78,12 @@ public final class MedicalProfileStore {
     /// The fake number an earlier build shipped with; `init` clears it rather than copying a
     /// contact into a new binary. A number the walker typed is left untouched.
     private static let placeholderPhone = "+1 (555) 234-5678"
+    /// Set once the one-time seed correction in `init` has run (Step 70).
+    private static let seedFixKey = "opencane_medical_profile_seed_fix_done"
 
     public var profile: CKMedicalProfile {
         didSet {
-            save()
-            onProfileSaved?(profile)
+            save()                       // Step 70: `save()` already calls `onProfileSaved` (was uploaded twice)
         }
     }
 
@@ -106,11 +107,22 @@ public final class MedicalProfileStore {
     public init() {
         if let data = UserDefaults.standard.data(forKey: Self.profileKey),
            var decoded = try? JSONDecoder().decode(CKMedicalProfile.self, from: data) {
-            if decoded.bloodType == "O+" {
-                decoded.bloodType = "A-"
-            }
-            if decoded.caneType.contains("Rolling Ball") {
-                decoded.caneType = "130 cm · Standard Tip"
+            // Step 70: the seed-correction below (old seeded "O+" → "A-", old seeded "Rolling
+            // Ball" cane) ran on EVERY launch and was never saved, so a walker who typed their
+            // real blood type "O+" in the editor saw it silently turn into "A-" at the next launch
+            // — wrong medical data on the screen a paramedic reads. It now runs once per install,
+            // and the corrected profile is written back so it never has to run again.
+            if !UserDefaults.standard.bool(forKey: Self.seedFixKey) {
+                if decoded.bloodType == "O+" {
+                    decoded.bloodType = "A-"
+                }
+                if decoded.caneType.contains("Rolling Ball") {
+                    decoded.caneType = "130 cm · Standard Tip"
+                }
+                if let fixed = try? JSONEncoder().encode(decoded) {
+                    UserDefaults.standard.set(fixed, forKey: Self.profileKey)
+                }
+                UserDefaults.standard.set(true, forKey: Self.seedFixKey)
             }
             // Remove only the old seeded placeholder. A number the walker typed is kept.
             if decoded.emergencyContactPhone == Self.placeholderPhone {
@@ -118,6 +130,10 @@ public final class MedicalProfileStore {
             }
             self.profile = decoded
         } else {
+            // Step 70 (review): a fresh install has no old seed to correct. Mark the fix done
+            // now, or the walker's first saved "O+" would be turned into "A-" at the next launch
+            // (the key was only ever set on the branch above).
+            UserDefaults.standard.set(true, forKey: Self.seedFixKey)
             self.profile = .standardDefault
         }
         let trips = UserDefaults.standard.integer(forKey: Self.tripsKey)
