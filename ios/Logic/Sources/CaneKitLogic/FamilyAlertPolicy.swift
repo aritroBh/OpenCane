@@ -82,7 +82,10 @@ public struct FamilyAlertPolicy {
         // Step 70: `now < last` means the caller's clock stepped backwards (the breadcrumb uses
         // `GeoFix.timestamp`, wall time). Treat that as a fresh slot instead of refusing every
         // event until the clock catches up — possibly hours of silence on a walk.
-        if let last = lastSent[type], now >= last, now - last < interval { return false }
+        // Step 70 (review): only a step back of more than one `interval` counts. A slightly older
+        // time (a cached CoreLocation fix delivered out of order, an NTP nudge) stays limited, or
+        // each one would reopen the slot and send an extra breadcrumb / threat email.
+        if let last = lastSent[type], now >= last - interval, now - last < interval { return false }
         lastSent[type] = now
         return true
     }

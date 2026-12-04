@@ -42,8 +42,8 @@
 //  Owner: `AppModel.sounds` (one instance). Wiring: `AppModel.wireSounds()` (`onAlert` → speech
 //  `.nav` for a siren / `.obstacle` otherwise with `DangerSound.speechTTL`; `onFailure` → switch off
 //  + one `.obstacle` line, ttl 10; `onDiagnostic` → trip log). Readers: the Hazards card
-//  (`isAvailable`, `lastAlert`, `lastError`, `labelReport`) and `AppModel`'s push-to-talk restore
-//  guard (`ownsMicrophoneSession`).
+//  (`isAvailable`, `lastAlert`, `lastError`, `labelReport`) and `AppModel`'s voice shell
+//  (`ownsMicrophoneSession` → `micOwnedElsewhere`; Step 70: no longer a push-to-talk restore gate).
 //
 //  Tests: none for this class (microphone, SoundAnalysis, device-only). Its decisions are pinned in
 //  CaneKitLogic `SoundAlertsTests`: `SoundAlertPolicy` gates / agreement / repeat intervals,

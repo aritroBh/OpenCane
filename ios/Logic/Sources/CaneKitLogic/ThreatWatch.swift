@@ -58,8 +58,9 @@ public enum ThreatWatch {
         "robbers", "muggers", "attackers", "assailants", "intruders",
     ]
 
-    /// Phrases that contain a term but are not a threat. Checked before the term itself, so
-    /// "knife and fork" never becomes an alert.
+    /// Phrases that contain a term but are not a threat. Blanked out before the terms are read
+    /// (only the phrase itself, not the rest of the reply), so "knife and fork" never becomes an
+    /// alert.
     public static let benignPhrases: [String] = [
         "knife and fork", "fork and knife", "butter knife", "kitchen knife", "table knife",
         "pocket knife", "nail gun", "glue gun", "water gun", "toy gun", "squirt gun",
@@ -101,11 +102,16 @@ public enum ThreatWatch {
     public static func sighting(in text: String) -> ThreatSighting? {
         // Step 70: a curly apostrophe (models emit U+2019) split "isn’t" into "isn" + "t" and lost
         // the negation.
-        let lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        var lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
         guard !lower.isEmpty else { return nil }
 
-        // A benign phrase disarms the whole sentence: "he was holding a knife and fork".
-        for phrase in benignPhrases where lower.contains(phrase) { return nil }
+        // A benign phrase hides only itself: "he was holding a knife and fork" is not an alert.
+        // Step 70 (review): it used to disarm the WHOLE reply, and with park words such as
+        // "blades of grass" on the list, "a man with a gun stands on the blades of grass" was
+        // silently dropped. Each occurrence is blanked to a space, so the rest is still read.
+        for phrase in benignPhrases where lower.contains(phrase) {
+            lower = lower.replacingOccurrences(of: phrase, with: " ")
+        }
 
         var word = ""
         var negated = false

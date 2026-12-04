@@ -23,7 +23,7 @@ wins wherever the two disagree.
 - Places second pass: `CampusPlaces` += `eceb`, `foellinger`, `altgeld` (OSM entrances, not walked) and aliases (I S R, Illini Union Building, Seibel…); `normalize` drops a possessive 's; `DestinationPicker.alreadyThere(_:at:)`; `RouteBuilder.turnRadiusM` (15) / `arrivalRadiusM` (20); `DestinationSearch` announces an empty final result; `GuideCard` "Cancel search" while `isBuildingRoute`.
 - Watch second pass: `PhoneToWatch.statusIsRedundant(_:after:)` / `statusMinDistanceChangeM` (a known ↔ unknown distance switch is sent); `PhoneWatchLink.statusPending` + `flushPendingStatus()` (a status sent before activation is retried on the next session callback); `WatchModel.notReachableText` cleared when reachability returns.
 - Voice second pass: `VoiceInputEngine.cleanupAudioPipeline` always releases its microphone lease; `startEngine` uses `SpeechQueue.settledMicrophoneRouteSnapshot()` (via `VoiceInputGuard.startupRoute(held:live:)`, none → usable input settle only); `ConversationCoordinator.handleQuery` clears `cloudTask` / `tickerTask` when its turn ends (no false `conv_error {backgrounded}`).
-- Leftovers: `DualCameraSession.observe` runtime error runs `stop()` for the errored session; `gen.sh` `embed_phase_spec_is` checks the widget (13) on every generate and the watch (16) per phase; `FamilyAlertPolicy` ignores distances ≤ 0 / NaN and reopens the slot when the clock steps back; `ThreatWatch` harmless blades; `MedicalProfileStore.seedFixKey` (seed correction once per install, saved); `TripLogger.flush` caps an unwritable buffer at 256 KB.
+- Leftovers: `DualCameraSession.observe` runtime error runs `stop()` for the errored session; `gen.sh` `embed_phase_spec_is` checks the widget (13) on every generate and the watch (16) per phase; `FamilyAlertPolicy` ignores distances ≤ 0 / NaN and reopens the slot when the clock steps back; `ThreatWatch` harmless blades (a benign phrase hides only itself); `FamilyAlertPolicy` reopens only on a step back of more than one interval; `MedicalProfileStore.seedFixKey` (seed correction once per install, saved); `TripLogger.flush` caps an unwritable buffer at 256 KB.
 
 ## Contents
 
@@ -946,7 +946,7 @@ The indoor leg of "take me from the lab to CIF": a human-recorded step script ad
 - `PeopleAheadTests.swift` (28) — `PeopleAhead.bearing` / `countPhrase` / `distancePhrase` / `line` / `nouns` / `needsSpeaking` / `summary`, `SightingKind` confidence floors.
 - `SpeechLoadPolicyTests.swift` (7) — `SpeechLoadPolicy.admit`: the 7 s calm window for `.ambientObstacleName`, busy suppression, `reset()`, `.normal` always speaks.
 - `SpokenPhrasesTests.swift` (12) — every production warning line (`obstacleLine`, `approachLine`, ground-hazard and sign lines) is a member of `SpokenPhrases.warningLines`; `warningCharacterBudget`; a cancelled warm-up resumes.
-- `ThreatWatchTests.swift` (10) — `ThreatWatch`: a weapon in a vision reply is reported (event quotes the camera, critical); negations (covering a whole list, reset by a contrast), benign collocations, substrings, ordinary scenes and empty text do not alert; punctuation and case do not hide it.
+- `ThreatWatchTests.swift` (12) — `ThreatWatch`: a weapon in a vision reply is reported (event quotes the camera, critical); negations (covering a whole list, reset by a contrast), benign collocations, substrings, ordinary scenes and empty text do not alert; punctuation and case do not hide it.
 - `TripLogRecordTests.swift` (2) — `TripLogRecord.make`: fields never overwrite `t` / `kind` (kept as `field_*`), ordinary fields pass through.
 - `UtteranceEndTests.swift` (7) — `UtteranceEndDetector`: no submit before words, 1.5 s silence after speech submits, 10 s cap, 0.25 s tick.
 - `VoicePrefetchTests.swift` (8) — `VoicePrefetch.maxConcurrent` (2), `isFatal` (401 / 403 / 422 only), `queue` keeps order and drops cached lines; Step 54 `merge` order and completeness, `chunk`.
@@ -2744,8 +2744,8 @@ are worded for that; do not "improve" them into "family notified".
 
 ### `Logic/Sources/CaneKitLogic/ThreatWatch.swift` — a weapon in the vision reply (Step 43)
 
-- `sighting(in:)` — weapon / attacker nouns, whole words only. `benignPhrases` cancel a sentence
-  ("knife and fork", "nail gun"); a negation is armed by `negations` and disarmed by a sentence end
+- `sighting(in:)` — weapon / attacker nouns, whole words only. `benignPhrases` are blanked out
+  ("knife and fork", "nail gun"; Step 70: only the phrase, the rest of the reply is still read); a negation is armed by `negations` and disarmed by a sentence end
   or a `clauseResets` conjunction.
 - ⚠ Negation is **clause-scoped, not a fixed lookbehind**. The first version looked back two words
   and read "without any gun or knife" as a knife sighting. "No cars, but a man with a gun" must

@@ -110,6 +110,22 @@ import Testing
     #expect(tooSoon == nil)
 }
 
+/// Step 70 (review): a timestamp only slightly older than the last send (CoreLocation can hand
+/// back a cached fix out of order; NTP nudges the wall clock by seconds) is not a clock step. It
+/// must not reopen the slot, or each stale fix would send an extra breadcrumb / threat email.
+@Test func aSlightlyOlderTimestampStaysRateLimited() {
+    var policy = FamilyAlertPolicy()
+    let first = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                speedMps: nil, now: 10_000)
+    let stale = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                speedMps: nil, now: 9_995)
+    let nextDue = policy.location(lat: 40.1, lng: -88.2, accuracyM: 5, headingDegrees: nil,
+                                  speedMps: nil, now: 10_000 + policy.limits.locationInterval - 1)
+    #expect(first != nil)
+    #expect(stale == nil)
+    #expect(nextDue == nil)
+}
+
 /// Walking a corridor of obstacles sends one event per `obstacleInterval`, not one per frame.
 @Test func obstaclesAreRateLimited() throws {
     var policy = FamilyAlertPolicy()

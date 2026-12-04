@@ -58,7 +58,7 @@ final class TripLogger {
     /// No view reads it today (the on-screen debug footer that showed it is gone).
     private(set) var linesWritten = 0
 
-    /// Open write handle; nil before `start()` / after `stop()` (events then only buffer).
+    /// Open write handle; nil before `start()` / after `stop()` (events then only buffer, up to `maxUnflushedBytes`).
     @ObservationIgnored private var handle: FileHandle?
     /// Pending JSONL text not yet written to disk (one `\n`-terminated line per record). Lost if the
     /// process is killed between flushes — at most ~2 s of records.
@@ -98,7 +98,7 @@ final class TripLogger {
 
     /// Creates this session's file, writes a `session` record (`file`, `os`) and starts the 2 s
     /// flush loop. Idempotent (`guard handle == nil`) — but only once the handle opened: if the file
-    /// cannot be opened, events still buffer (and grow) but are never written, and a second call
+    /// cannot be opened, events still buffer (capped at `maxUnflushedBytes`, Step 70) but are never written, and a second call
     /// would make a new file name and a second flush loop. Called once, from `AppModel.start()`.
     func start() {
         guard handle == nil else { return }

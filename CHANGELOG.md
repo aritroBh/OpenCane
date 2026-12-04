@@ -126,10 +126,11 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 ### Fixed — leftovers (second pass)
 
 - Medical ID: a walker's real "O+" blood type was rewritten to "A-" on every launch (old seed
-  correction). Now runs once per install and saves.
+  correction). Now runs once per install (fresh installs included) and saves.
 - Both cameras: a runtime error now tears the dead session down, so turning it on again works.
-- Family alerts: a 0 / negative / NaN obstacle distance never emails family; a clock step back
-  reopens the rate limit. ThreatWatch: "blades of grass", fan / razor / wiper blades, "knives and
+- Family alerts: a 0 / negative / NaN obstacle distance never emails family; a clock step back of
+  more than one interval reopens the rate limit (a slightly older fix does not). A harmless phrase
+  now hides only itself ("a man with a gun on the blades of grass" still alerts). ThreatWatch: "blades of grass", fan / razor / wiper blades, "knives and
   forks" are harmless.
 - Trip log: an unwritable log no longer grows memory without bound (256 KB cap).
 - `gen.sh`: the widget-embed (PlugIns 13) check runs on every generate, scoped to its own phase.
@@ -147,7 +148,8 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 
 ### Verification
 
-- `swift test` (Linux, Swift 6.2): 932 tests in 23 suites passed, exit 0.
+- `swift test` (Linux, Swift 6.2): 932 tests after the first pass; 951 tests in 23 suites after the
+  second pass (haptics, island, places, UI, watch, voice, leftovers + 7 adversarial reviews), exit 0.
 - Not run here: `make sim`, `make uitest`, `make e2e`, device. Test on device: ask six voice
   questions in a row (app stays responsive); say "is there a drop off near the bus stop" (drop-offs
   stay on); "stop the route" ends guidance; tap the cane hard mid-sweep (no fall alert); stand 20 s

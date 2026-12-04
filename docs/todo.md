@@ -1,7 +1,7 @@
 # LIVE TRACKER — Sun Sep 13 (updated as work lands; newest first)
 
 - [ ] Step 70 — idea-fair bug sweep (Fri Dec 4; CHANGELOG "Step 70")
-  - [x] 8 parallel reviewers; every finding re-read; Logic fixes test-first (932 green on Linux Swift 6.2).
+  - [x] 8 parallel reviewers; every finding re-read; Logic fixes test-first (951 green on Linux Swift 6.2 after the second pass).
   - [x] Safety: voice-island observer freeze, settings classifier, stop phrases, fall false
     positive, safety speech under voice hold, NearHold head-only cold start, ThreatWatch, tel digits.
   - [x] Reliability: GPS denied/re-grant/restart, arrival hint, stop-at-arrival, torch probe, Both

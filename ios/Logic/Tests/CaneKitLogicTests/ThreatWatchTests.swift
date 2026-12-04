@@ -107,3 +107,12 @@ import Testing
     }
     #expect(ThreatWatch.sighting(in: "A man is holding a blade.")?.term == "blade")
 }
+
+/// Step 70 (review): a harmless phrase hides only itself, not the whole reply. The benign list now
+/// holds park words ("blades of grass"), and a describer that mentions the lawn in the same reply
+/// as a gun must still raise the alert.
+@Test func aHarmlessPhraseDoesNotHideARealWeapon() {
+    #expect(ThreatWatch.sighting(in: "A man with a gun stands on the blades of grass.")?.term == "gun")
+    #expect(ThreatWatch.sighting(in: "Ceiling fan blades. Someone is holding a knife.")?.term == "knife")
+    #expect(ThreatWatch.sighting(in: "A table set with a knife and fork.") == nil)
+}

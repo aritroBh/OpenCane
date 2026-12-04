@@ -130,6 +130,10 @@ public final class MedicalProfileStore {
             }
             self.profile = decoded
         } else {
+            // Step 70 (review): a fresh install has no old seed to correct. Mark the fix done
+            // now, or the walker's first saved "O+" would be turned into "A-" at the next launch
+            // (the key was only ever set on the branch above).
+            UserDefaults.standard.set(true, forKey: Self.seedFixKey)
             self.profile = .standardDefault
         }
         let trips = UserDefaults.standard.integer(forKey: Self.tripsKey)
