@@ -1865,6 +1865,10 @@ final class AppModel {
             // Put GPS back if the background branch stopped it, so the card never reads "Off" on a
             // screen somebody is looking at. Idempotent when it is already running.
             location.start()
+            // Step 70: a denial mid-route went through `location.stop()` → `setNavigating(false)`,
+            // dropping the background session while the route ran on; re-granted in Settings, GPS
+            // then died at the next screen lock. Re-assert the route's mode (idempotent).
+            location.setNavigating(nav.isNavigating)
             // Step 64: foreground again; sensing is unknown until the next GPS fix sees trusted depth.
             liveActivity.setSensors(appActive: true, depthTrusted: false)
             // Review round: a Live Activity request made while locked (the indoor handover) runs now.
@@ -3568,6 +3572,9 @@ final class AppModel {
     /// "Route stopped.", logs `route {action: stop}` and pushes the idle status to the watch.
     /// Speaks even with no route running (it doubles as "cancel whatever I asked for").
     func stopRoute() {
+        // Step 70: Stop after arrival (the walker is at the door, the arrival task is awaiting the
+        // step count) must not cancel the arrival summary nor close the cloud walk as "stopped".
+        let arrivedAlready = nav.arrived && !nav.isNavigating
         indoor.stop(reason: "stop_route")    // Step 62: Stop route ends the indoor leg too
         stopSimulatedWalk()
         cancelRouteBuild()
@@ -3581,7 +3588,7 @@ final class AppModel {
                              lat: location.fix?.coordinate.latitude,
                              lng: location.fix?.coordinate.longitude)
         }
-        routeSessionGeneration &+= 1
+        if !arrivedAlready { routeSessionGeneration &+= 1 }
         nav.stop()
         activeRouteName = nil
         finishSensorModeRoute()
@@ -3601,10 +3608,12 @@ final class AppModel {
         // Closed as `stopped`, not `arrived`: the distinction is the whole point of the column.
         // `trip.stop()` above is fire-and-forget, so these are the numbers as of this moment —
         // the same ones the arrival card would show.
-        cloud.endTrip(outcome: "stopped", elapsed: trip.elapsed, distanceM: trip.distanceM,
-                      steps: trip.steps, stepSource: trip.stepSource,
-                      waypointsReached: nav.waypointIndex, batteryPct: batteryPercent,
-                      spokenSummary: nil, end: location.fix)
+        if !arrivedAlready {
+            cloud.endTrip(outcome: "stopped", elapsed: trip.elapsed, distanceM: trip.distanceM,
+                          steps: trip.steps, stepSource: trip.stepSource,
+                          waypointsReached: nav.waypointIndex, batteryPct: batteryPercent,
+                          spokenSummary: nil, end: location.fix)
+        }
         pushStatusToWatch()
     }
 

@@ -1657,6 +1657,9 @@ final class SpeechQueue {
         synthesizer.speak(u)
     }
 
+    /// Step 70: the cached clip `player` is playing, so a decode failure can delete it.
+    @ObservationIgnored private var playingFileURL: URL?
+
     /// ElevenLabs backend: play a cached mp3 with `AVAudioPlayer` on the app audio session.
     ///
     /// A fresh `PlayerRelay` per line captures this line's `gen`; its `@Sendable` callback fires
@@ -1688,6 +1691,7 @@ final class SpeechQueue {
             p.delegate = relay
             playerRelay = relay
             player = p
+            playingFileURL = url
             // A resumed line starts at its clause, a quarter second early (`SpeechResume.clipTime`).
             p.currentTime = SpeechResume.clipTime(text: currentText, resumeUTF16: currentResumeFrom,
                                                   duration: p.duration)
@@ -1701,6 +1705,9 @@ final class SpeechQueue {
             }
         } catch {
             voiceError = "Playback: \(error.localizedDescription)"
+            // Step 70: an unreadable cached clip would fail like this on every play; delete it so
+            // the next prefetch / live miss fetches it again.
+            try? FileManager.default.removeItem(at: url)
             reportPlaybackFailure()
             speakSystem(SpeechResume.remainder(of: lastSpoken, from: currentResumeFrom), gen: gen)
         }
@@ -1714,6 +1721,9 @@ final class SpeechQueue {
         player?.stop()
         player = nil
         playerRelay = nil
+        // Step 70: a clip that fails to decode is bad for good; drop it from the cache.
+        if let bad = playingFileURL { try? FileManager.default.removeItem(at: bad) }
+        playingFileURL = nil
         voiceError = message.map { "Playback decode: \($0)" } ?? "Playback decode failed"
         // Invalidate a possible finish callback from the failed player before starting AVSpeech;
         // both delegate methods can be delivered for one failed AVAudioPlayer instance.

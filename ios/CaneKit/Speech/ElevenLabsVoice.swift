@@ -229,6 +229,12 @@ nonisolated struct ElevenLabsVoice: Sendable {
             throw VoiceError.http(http.statusCode, String(decoding: data.prefix(200), as: UTF8.self))
         }
         guard !data.isEmpty else { throw VoiceError.badResponse }
+        // Step 70: a 2xx that is not audio (a JSON / HTML body from a proxy or captive portal) was
+        // cached forever as `.mp3`, and that line then fell back to the system voice for good.
+        if let type = http.value(forHTTPHeaderField: "Content-Type")?.lowercased(),
+           !type.hasPrefix("audio/"), !type.hasPrefix("application/octet-stream") {
+            throw VoiceError.badResponse
+        }
         return data
     }
 

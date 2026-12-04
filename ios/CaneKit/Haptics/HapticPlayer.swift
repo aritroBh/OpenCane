@@ -241,6 +241,13 @@ final class HapticPlayer {
         let interrupted = CHHapticEngine.StoppedReason.audioSessionInterrupt.rawValue
         guard reasonCode != suspended, reasonCode != interrupted else { return }
         lastError = "Haptic engine stopped (\(reasonCode))"
+        scheduleRetry()
+    }
+
+    /// Bounded restart (5 tries, 1 s apart, never two loops at once). Callers: `engineStopped`
+    /// and, Step 70, a failed `fire` / `fireTap` — one transient player error used to leave the
+    /// cane silent until the next scene-phase change, and the screen stays on for a whole walk.
+    private func scheduleRetry() {
         guard !retrying else { return }
         retrying = true
         Task { @MainActor [weak self] in
@@ -395,6 +402,7 @@ final class HapticPlayer {
             // every cue to mirror the warning to the watch and speech channel.
             isHealthy = false
             stopApproachLoop()
+            scheduleRetry()                   // Step 70
         }
     }
 
@@ -438,6 +446,7 @@ final class HapticPlayer {
             lastError = "Haptic tap: \(error.localizedDescription)"
             isHealthy = false
             stopApproachLoop()
+            scheduleRetry()                   // Step 70
         }
     }
 

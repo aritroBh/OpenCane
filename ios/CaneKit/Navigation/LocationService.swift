@@ -299,6 +299,8 @@ final class LocationService: NSObject, @MainActor CLLocationManagerDelegate {
             authorized = false
             stop()
             notifyFailure(authorizationDenied: true, message: "Location authorization was denied.")
+        } else {
+            denied = false                    // Step 70: re-granted in Settings — never cleared before
         }
         if alwaysWanted, isNavigating, manager.authorizationStatus == .authorizedWhenInUse {
             alwaysWanted = false
@@ -343,13 +345,36 @@ final class LocationService: NSObject, @MainActor CLLocationManagerDelegate {
                 guard !Task.isCancelled, let self else { return }
                 self.isRunning = false
                 self.notifyFailure(authorizationDenied: false, message: "Location updates ended.")
+                self.scheduleRestartWhileNavigating()
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 let message = "Location: \(error.localizedDescription)"
                 self.lastError = message
                 self.isRunning = false
                 self.notifyFailure(authorizationDenied: false, message: message)
+                self.scheduleRestartWhileNavigating()
             }
+        }
+    }
+
+    /// Step 70: a stream that ended or threw for a reason other than authorization used to stay
+    /// down until the next scene activation, so a foreground route read "GPS weak" for the rest of
+    /// the walk. While a route runs, try again after `restartDelays[n]` seconds (n = attempts since
+    /// the last good fix), at most `restartDelays.count` times. A valid fix resets the count.
+    private static let restartDelays: [Double] = [2, 5, 10, 30]
+    @ObservationIgnored private var restartAttempts = 0
+    @ObservationIgnored private var restartTask: Task<Void, Never>?
+
+    private func scheduleRestartWhileNavigating() {
+        guard isNavigating, !denied, restartAttempts < Self.restartDelays.count else { return }
+        let delay = Self.restartDelays[restartAttempts]
+        restartAttempts += 1
+        restartTask?.cancel()
+        restartTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard let self, !Task.isCancelled, self.isNavigating, !self.isRunning, !self.denied else { return }
+            self.onDiagnostic?("updates", ["restart", "attempt \(self.restartAttempts)"])
+            self.start()
         }
     }
 
@@ -372,6 +397,8 @@ final class LocationService: NSObject, @MainActor CLLocationManagerDelegate {
         isRunning = false
         updatesTask?.cancel()
         updatesTask = nil
+        restartTask?.cancel()                 // Step 70
+        restartTask = nil
         manager.stopUpdatingHeading()
         setNavigating(false)
         fix = nil                             // a stale fix must not seed the next MapKit route
@@ -388,6 +415,8 @@ final class LocationService: NSObject, @MainActor CLLocationManagerDelegate {
                        timestamp: loc.timestamp.timeIntervalSinceReferenceDate)
         fix = f
         failureNotified = false
+        restartAttempts = 0                   // Step 70: a good fix re-arms the restart budget
+        denied = false                        // Step 70: a fix proves authorization
         onFix?(f)
         // Course-over-ground beats the compass once we are actually walking.
         if loc.speed > 0.7, loc.course >= 0 {

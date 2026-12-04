@@ -605,6 +605,10 @@ final class DepthEngine {
     /// (`DepthFrameContinuity`); a gap invalidates the run instead, because the newest-only stream
     /// may have dropped an untrusted frame (`DepthReadinessTests.publishedFrameContinuity…`).
     private func ingest(_ r: LaneReport) {
+        // Step 70: `reports` buffers the newest value, so a report published just before
+        // `pause()` / `sessionFailed()` could still be pulled afterwards — restoring a pre-failure
+        // `depthAvailable: true` report and feeding one stale frame to the cue path.
+        guard isRunning else { return }
         report = r
         framesProcessed &+= 1
         fpsWindow.append(r.timestamp)

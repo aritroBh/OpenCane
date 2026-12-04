@@ -133,6 +133,7 @@ final class CloudSync {
         flushTask = nil
         pendingTrip = nil
         pendingClose = nil
+        inFlightClose = nil               // Step 70
         pendingRegistration = nil
         tripID = nil
         walkerID = nil
@@ -218,6 +219,9 @@ final class CloudSync {
                                   startLon: start?.coordinate.longitude)
         // A new walk cannot inherit the previous one's pending close — that close belonged to a
         // row this one is not. (It is only ever set for a walk whose row never opened.)
+        // Step 70: if the previous walk's row is still being inserted, its close is that row's —
+        // keep it for the in-flight insert instead of dropping it (the walk was never closed).
+        if openingTrip { inFlightClose = pendingClose }
         pendingClose = nil
         pendingTrip = pending
         openPendingTrip()
@@ -225,6 +229,8 @@ final class CloudSync {
 
     /// A walk that began before the cane had ids. Held with its real start time.
     private struct PendingTrip: Sendable {
+        /// Step 70: which walk this is, so a slow insert cannot claim a newer walk's state.
+        var token = UUID()
         var destination: String?
         var startedAt: String
         var cueLevel: String
@@ -241,6 +247,8 @@ final class CloudSync {
     @ObservationIgnored private var openingTrip = false
     /// A close that arrived before its `trips` row did (a very short walk on a cold launch).
     @ObservationIgnored private var pendingClose: TripClosePatch?
+    /// Step 70: the close of a walk whose insert was still in flight when a newer walk began.
+    @ObservationIgnored private var inFlightClose: TripClosePatch?
 
     /// Insert the held `trips` row, once there is a walker to attach it to.
     /// Called from `beginTrip` and from every `tick()`, so a walk opened offline still lands.
@@ -256,6 +264,7 @@ final class CloudSync {
                               logFileName: pending.logFileName,
                               startLat: pending.startLat, startLon: pending.startLon)
         let generation = sharingGeneration
+        let token = pending.token
         Task { [weak self] in
             guard await MainActor.run(body: { [weak self] in self?.isCurrent(generation) ?? false }) else { return }
             do {
@@ -263,6 +272,18 @@ final class CloudSync {
                 let id = Self.firstID(in: data)
                 await MainActor.run {
                     guard let self, self.isCurrent(generation) else { return }
+                    // Step 70: a newer walk began while this insert was in flight. This row is the
+                    // older walk's: close it with its own patch, never adopt it as the current
+                    // trip, and leave the newer walk pending (it used to be wiped here).
+                    guard self.pendingTrip?.token == token else {
+                        self.openingTrip = false
+                        if let close = self.inFlightClose, let id {
+                            self.inFlightClose = nil
+                            self.applyClose(close, id: id)
+                        }
+                        self.openPendingTrip()
+                        return
+                    }
                     self.tripID = id
                     self.pendingTrip = nil
                     self.openingTrip = false
@@ -309,9 +330,11 @@ final class CloudSync {
 
     /// PATCH the open `trips` row and forget it. The trip id is cleared straight away so nothing
     /// logged after the walk is stamped with it, even if the request is slow.
-    private func applyClose(_ patch: TripClosePatch) {
-        guard let client, sharingEnabled, let id = tripID else { return }
-        tripID = nil
+    /// - Parameter id: Step 70 — an explicit row (an older walk's, see `openPendingTrip`); nil
+    ///   closes and clears the current `tripID`.
+    private func applyClose(_ patch: TripClosePatch, id explicitID: String? = nil) {
+        guard let client, sharingEnabled, let id = explicitID ?? tripID else { return }
+        if explicitID == nil { tripID = nil }
         let generation = sharingGeneration
         Task { [weak self] in
             guard await MainActor.run(body: { [weak self] in self?.isCurrent(generation) ?? false }) else { return }

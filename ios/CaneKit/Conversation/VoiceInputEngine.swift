@@ -637,7 +637,17 @@ final class VoiceInputEngine {
             state = .recognizing(partialText: text)
         }
         if let error {
-            _ = error
+            // Step 70: the doc above promised that an error after a good transcript still answers
+            // the question, but every error cleared the words and spoke the failure line — and an
+            // unasked window (launch / follow-up) that ended on Speech's "no speech" error spoke it
+            // too instead of closing silently. Words heard → submit them; nothing heard in an
+            // unasked window → the normal silent empty close; otherwise the failure line.
+            let heardWords = !latestTranscript.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if heardWords || listenKind != .press {
+                onEvent?("voice_recognition_error", ["error": error, "heard_words": heardWords])
+                stopListeningAndSubmit(reason: "error")
+                return
+            }
             let decision = lifecycle.recognitionFailed()
             if case .stop = decision { fail(with: failureMessage(for: decision)) }
         } else if isFinal {
