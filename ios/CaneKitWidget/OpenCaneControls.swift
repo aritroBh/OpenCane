@@ -91,6 +91,9 @@ private struct OpenCaneAccessoryView: View {
             OpenCaneMark().stroke(lineWidth: 1.6)
                 .padding(6)
                 .widgetAccentable()
+                // Step 70: a stroked Shape alone is not an accessibility element; make it one so
+                // the circular widget is announced.
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel("OpenCane. Tap to talk.")
         }
     }

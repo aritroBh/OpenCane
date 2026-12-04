@@ -58,6 +58,27 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
   `CueDecider` doc (a sweep freezes the head clock). e2e: no false "starved" warning on deliberate
   stress gaps. README test count.
 
+### Fixed — haptics and Dynamic Island (second pass)
+
+- Geiger loop follows the *current* distance: it polls every 50 ms (`GeigerRate.pollSeconds`) and
+  taps when `GeigerRate.secondsUntilNextTap` says so. Before, a jump from 2 m to 0.5 m kept the
+  2 Hz pace for up to 0.5 s. Intensity ramp moved to `GeigerRate.intensity(distance:)` (same
+  values, never NaN).
+- Geiger loop stops itself after 2 s with no `play` / `setApproach` (`GeigerRate.staleAfterSeconds`):
+  outside a route an AR interruption left it tapping at the last distance forever.
+- Live Activity heartbeat: an unchanged snapshot is re-sent every 120 s
+  (`LiveActivityCoalescer.refreshAfter`), so a phone standing still never crosses the 5 min stale
+  date. Only fresh calls trigger it, so a frozen app still goes stale.
+- Live Activity trailing edge: a push refused by the 0.2 s / 0.8 s floors that carries real news (a
+  hazard clearing, a manual Next) is re-sent once when the floor ends
+  (`LiveActivityCoalescer.retryDelay`, `LiveActivityController.trailingTask`).
+- VoiceOver: compact-leading bubble read once (not once per glyph); minimal bubble and the lock-screen
+  circular control now have labels.
+- Tests: `geigerIntensityIsMonotonicAndBounded`, `geigerNextTapFollowsTheCurrentDistance`,
+  `geigerLoopGoesStaleWithoutUpdates`, `centreZoneClearsPastHysteresisWithoutChatter`,
+  `heartbeatRefreshesBeforeStale`, `refusedSafetyTransitionHasRetryDelay`,
+  `refusedInstructionChangeHasRetryDelay`. 939 green. No threshold was retuned (no device evidence).
+
 ### Reviewed, not changed
 
 - `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left

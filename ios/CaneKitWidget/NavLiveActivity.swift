@@ -304,6 +304,9 @@ struct NavLiveActivity: Widget {
                         .lineLimit(1)
                 }
                 .padding(.leading, 2)
+                // Step 70: one element. A label on a plain HStack is applied to each child, so
+                // VoiceOver read the whole sentence once per glyph / figure in the bubble.
+                .accessibilityElement(children: .ignore)
                 .accessibilityLabel(Self.summary(state, routeName: context.attributes.routeName, isStale: isStale))
             } compactTrailing: {
                 CompactTrailing(state: state, glance: glance, isStale: isStale)
@@ -315,6 +318,9 @@ struct NavLiveActivity: Widget {
                 OpenCaneMark()
                     .stroke(glance.isAlert ? glance.tint : keyline, lineWidth: 1.5)
                     .frame(width: 18, height: 18)
+                    // Step 70: a bare stroked Shape is not an accessibility element; make it one so
+                    // the minimal bubble has a label at all.
+                    .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Self.summary(state, routeName: context.attributes.routeName, isStale: isStale))
             }
             .keylineTint(keyline)

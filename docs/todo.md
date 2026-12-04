@@ -6,6 +6,8 @@
     positive, safety speech under voice hold, NearHold head-only cold start, ThreatWatch, tel digits.
   - [x] Reliability: GPS denied/re-grant/restart, arrival hint, stop-at-arrival, torch probe, Both
     cameras background, haptic retry, recogniser error, depth ordering, cloud trip race, voice cache.
+  - [x] Haptics: Geiger follows the current distance; loop stops after 2 s stale. Island: 120 s heartbeat,
+    trailing re-send of refused pushes, VoiceOver labels (939 green).
   - [ ] `make sim uitest e2e` on the Mac (app code was not compiled in this session).
   - [ ] Owner: check the local Secrets.plist has no `SUPABASE_SECRET_KEY`; confirm the +1 925 test number is yours.
   - [!] Muse / Antigravity review: not installed in this session.

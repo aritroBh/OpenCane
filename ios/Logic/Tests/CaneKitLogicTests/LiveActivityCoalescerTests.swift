@@ -181,4 +181,64 @@ struct LiveActivityCoalescerTests {
         listening.phase = "listening"
         do { let r = coalescer.shouldEmit(snapshot: listening, now: 10.05); #expect(r == true) }
     }
+
+    // MARK: Step 70 — heartbeat and trailing edge
+
+    /// Step 70: a phone standing still (an idea-fair table, a long crossing) keeps getting GPS
+    /// fixes with the same content; without a heartbeat nothing was ever re-sent, the stale date
+    /// passed and a live app's island said "No update · sensing unknown" after five minutes.
+    @Test("An unchanged snapshot is re-sent after refreshAfter, well before the stale date")
+    func heartbeatRefreshesBeforeStale() {
+        #expect(LiveActivityCoalescer.refreshAfter > 30)                                  // no storm
+        #expect(LiveActivityCoalescer.refreshAfter <= LiveActivityCoalescer.staleAfter / 2) // a missed beat still lands
+        var coalescer = LiveActivityCoalescer()
+        let snap = LiveActivitySnapshot(instruction: "Straight", distanceM: 40, kind: "straight", sensing: "live")
+        _ = coalescer.shouldEmit(snapshot: snap, now: 1000)
+        do { let r = coalescer.shouldEmit(snapshot: snap, now: 1000 + LiveActivityCoalescer.refreshAfter - 1); #expect(r == false) }
+        do { let r = coalescer.shouldEmit(snapshot: snap, now: 1000 + LiveActivityCoalescer.refreshAfter); #expect(r == true) }
+        // The beat restarts the clock: the next identical fix is quiet again.
+        do { let r = coalescer.shouldEmit(snapshot: snap, now: 1000 + LiveActivityCoalescer.refreshAfter + 5); #expect(r == false) }
+    }
+
+    /// Step 70: a hazard that clears inside the 0.2 s flap guard was dropped, and the depth path
+    /// only calls again on the next glance change — a still walker's island kept "Obstacle" until
+    /// the next GPS fix (or forever, with none). The refusal now says when to try again.
+    @Test("A refused safety transition reports when it may be retried")
+    func refusedSafetyTransitionHasRetryDelay() {
+        var coalescer = LiveActivityCoalescer(minIntervalSec: 0.8, minEmergencyIntervalSec: 0.2)
+        let clear = LiveActivitySnapshot(instruction: "Straight", distanceM: 40, kind: "straight", sensing: "live")
+        var warn = clear
+        warn.obstacleStatus = .warning
+        warn.obstacleDistanceM = 1.0
+        _ = coalescer.shouldEmit(snapshot: clear, now: 10.0)
+        #expect(coalescer.shouldEmit(snapshot: warn, now: 10.3) == true)
+        #expect(coalescer.shouldEmit(snapshot: clear, now: 10.35) == false)
+        let delay = coalescer.retryDelay(snapshot: clear, now: 10.35)
+        #expect(delay != nil)
+        #expect(abs((delay ?? 0) - 0.15) < 1e-9)
+        // The controller waits the delay plus a 0.05 s margin (floating-point safety).
+        #expect(coalescer.shouldEmit(snapshot: clear, now: 10.35 + (delay ?? 0) + 0.05) == true)
+    }
+
+    /// Step 70: a manual Next inside the 0.8 s floor after a fix was dropped the same way.
+    @Test("A refused instruction change reports the end of the floor; a no-op reports nothing")
+    func refusedInstructionChangeHasRetryDelay() {
+        var coalescer = LiveActivityCoalescer(minIntervalSec: 0.8)
+        let a = LiveActivitySnapshot(instruction: "Straight", distanceM: 40, kind: "straight")
+        var b = a
+        b.instruction = "Turn right onto Goodwin"
+        b.kind = "turnRight"
+        _ = coalescer.shouldEmit(snapshot: a, now: 10.0)
+        #expect(coalescer.shouldEmit(snapshot: b, now: 10.5) == false)
+        let delay = coalescer.retryDelay(snapshot: b, now: 10.5)
+        #expect(abs((delay ?? 0) - 0.3) < 1e-9)
+        // Same content (or only jitter / a sub-band distance) is never worth a retry.
+        #expect(coalescer.retryDelay(snapshot: a, now: 10.5) == nil)
+        var jitter = a
+        jitter.distanceM = 39
+        jitter.statusDetail = "±4m GPS"
+        #expect(coalescer.retryDelay(snapshot: jitter, now: 10.5) == nil)
+        // Nothing emitted yet → nothing to retry (the first snapshot always emits).
+        #expect(LiveActivityCoalescer().retryDelay(snapshot: b, now: 0) == nil)
+    }
 }
