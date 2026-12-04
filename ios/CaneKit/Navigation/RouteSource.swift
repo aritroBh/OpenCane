@@ -15,7 +15,8 @@
 //
 //  Tests: `RouteTests` (`mapKitStepsBecomeWaypoints`, `shippedRouteFileIsConsistent`),
 //  `CampusPlacesTests` (`searchPicksTheNearestReasonableResult`,
-//  `gazetteerEndpointsAreTheRouteFileEntrances`). The MapKit calls themselves are untested (network).
+//  `gazetteerEndpointsAreTheRouteFileEntrances`, Step 70 `alreadyAtTheDestinationIsNotARoute`). The
+//  MapKit calls themselves are untested (network).
 //
 //  Threading / isolation: static functions, main actor by the target default. The MapKit calls
 //  are async (MKLocalSearch / MKDirections suspend; results return on the main actor).
@@ -88,8 +89,9 @@ enum RouteSource {
 
     /// Walking directions from `origin` to `destination` (a search text or a known entrance).
     /// Called by `AppModel.buildRoute` once a GPS fix exists (any accuracy). Needs network.
-    /// Throws `RouteError.destinationNotFound` / `.noRoute`, or MapKit's own errors (their
-    /// `localizedDescription` is shown and spoken). `buildRoute`'s generation check discards a
+    /// Throws `RouteError.destinationNotFound` / `.noRoute` / `.alreadyThere` / `.mapsUnavailable`
+    /// (Step 70: MapKit's own errors are no longer passed through; their wording was developer text).
+    /// The description is shown and spoken by `buildRoute`. `buildRoute`'s generation check discards a
     /// result that arrives after Stop or after a newer request.
     static func walking(to destination: RouteDestination, from origin: CLLocationCoordinate2D) async throws -> PlannedRoute {
         switch destination {
@@ -101,7 +103,8 @@ enum RouteSource {
     }
 
     /// Walking directions from `origin` to the place the text `destination` names.
-    /// 1. `CampusPlaces.match` (CIF, ISR, Grainger, Illini Union, Siebel, Main Library, ARC):
+    /// 1. `CampusPlaces.match` (CIF, ISR, Grainger, Illini Union, Siebel, Main Library, ARC, and
+    ///    since Step 70 ECEB, Foellinger Auditorium, Altgeld Hall):
     ///    straight to that entrance, no search.
     /// 2. Otherwise MKLocalSearch restricted to a 3 km radius around `origin` (points of interest
     ///    and addresses) and `DestinationPicker.pick` — the nearest result in range, preferring
@@ -125,6 +128,11 @@ enum RouteSource {
             items = try await MKLocalSearch(request: search).start().mapItems
         } catch let error as MKError where error.code == .placemarkNotFound {
             throw RouteError.destinationNotFound(destination)
+        } catch {
+            // Step 70: any other search failure (offline, throttled, server) used to be spoken as
+            // MapKit's developer wording ("The operation couldn't be completed. (MKErrorDomain
+            // error 4.)"). A cancelled build is discarded by `buildRoute`'s generation check anyway.
+            throw RouteError.mapsUnavailable
         }
         let candidates = items.map { item in
             PlaceCandidate(name: item.name ?? destination,
@@ -141,16 +149,34 @@ enum RouteSource {
 
     /// MKDirections `.walking` from `origin` to `item`; the first route's steps become waypoints
     /// through `RouteBuilder` (arrival line "Arrived at <name>."; 15 m fences, 20 m arrival;
-    /// `crossing` when the next instruction says "cross"; never `curved`). Throws `RouteError.noRoute`
-    /// when MapKit returns no route or a route with no usable step (already there). The route is
+    /// `crossing` when the next instruction says "cross"; never `curved`). Throws
+    /// `RouteError.alreadyThere` when `origin` is within 20 m of `item` (Step 70, checked before the
+    /// MKDirections call), `RouteError.noRoute` when MapKit finds no walking route or one with no usable
+    /// step, and `RouteError.mapsUnavailable` for any other MKDirections failure. The route is
     /// named "To <name>" (spoken in the "Route started. …" intro).
     private static func directions(to item: MKMapItem, name: String, from origin: CLLocationCoordinate2D) async throws -> PlannedRoute {
+        // Step 70: standing at the door already ("take me to CIF" said at CIF) is not a route.
+        // MKDirections answered it with an error or a one-step route, spoken as "No walking route
+        // found". Rule and 20 m radius: `DestinationPicker.alreadyThere` (CaneKitLogic, tested).
+        let target = item.location.coordinate
+        if DestinationPicker.alreadyThere(Coordinate(latitude: origin.latitude, longitude: origin.longitude),
+                                          at: Coordinate(latitude: target.latitude, longitude: target.longitude)) {
+            throw RouteError.alreadyThere(name)
+        }
         let request = MKDirections.Request()
         request.source = MKMapItem(location: CLLocation(latitude: origin.latitude, longitude: origin.longitude), address: nil)
         request.destination = item
         request.transportType = .walking
         request.requestsAlternateRoutes = false
-        let directions = try await MKDirections(request: request).calculate()
+        let directions: MKDirections.Response
+        do {
+            directions = try await MKDirections(request: request).calculate()
+        } catch let error as MKError where error.code == .directionsNotFound {
+            // Step 70: MapKit's own "Directions Not Available" wording → the app's line.
+            throw RouteError.noRoute
+        } catch {
+            throw RouteError.mapsUnavailable    // Step 70: offline / server failure, plain words
+        }
         guard let route = directions.routes.first else { throw RouteError.noRoute }
 
         let steps = route.steps.map { step in
@@ -180,6 +206,13 @@ enum RouteError: LocalizedError {
     case destinationNotFound(String)
     /// MKDirections returned no walking route.
     case noRoute
+    /// Step 70: the walker is already inside the destination's 20 m arrival fence
+    /// (`DestinationPicker.alreadyThere`); carries the spoken place name.
+    case alreadyThere(String)
+    /// Step 70: MKLocalSearch / MKDirections failed for a reason other than "nothing matched"
+    /// (no network, throttled, server error). Campus places need MKDirections too; only the bundled
+    /// demo route ("Start route to CIF") works offline.
+    case mapsUnavailable
 
     /// User-facing message (no trailing period: AppModel adds context around it).
     var errorDescription: String? {
@@ -187,6 +220,8 @@ enum RouteError: LocalizedError {
         case .missingBundledRoute: return "The bundled route file is missing"
         case .destinationNotFound(let d): return "Could not find \"\(d)\" within walking distance"
         case .noRoute: return "No walking route found"
+        case .alreadyThere(let place): return "You are already at \(place)"
+        case .mapsUnavailable: return "Apple Maps could not be reached. Check the internet connection, or use Start route to CIF"
         }
     }
 }

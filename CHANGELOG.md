@@ -91,6 +91,20 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 - Arrival card VoiceOver adds "Steps unavailable." and the trip error. Tab captions stop growing at
   xxxLarge and support the Large Content Viewer. Big-button subtitles wrap.
 
+### Fixed — places and destinations (second pass)
+
+- Gazetteer: + ECEB, Foellinger Auditorium, Altgeld Hall (OSM entrance nodes fetched 2026-12-04,
+  not walked; Altgeld is marked under construction in OSM). New aliases for misheard / spelled
+  forms ("I S R", "Illini Union Building", "Seibel", "Follinger", "E C E B"…). "Grainger's" now
+  matches Grainger.
+- "Take me to CIF" at the CIF door: "You are already at CIF" instead of "No walking route found".
+- MapKit failures are spoken in plain words ("Apple Maps could not be reached…") instead of
+  `MKErrorDomain` text.
+- Destination search announces an empty / offline result to VoiceOver; "Cancel search" button while a
+  route is being built.
+- Tests: `step70CampusBuildingsAndMishearingsMatch`, `possessiveNamesMatchTheirPlace`,
+  `step70DemoDestinationPhrasesRouteOnThePhone`, `alreadyAtTheDestinationIsNotARoute`.
+
 ### Reviewed, not changed
 
 - `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left

@@ -66,7 +66,8 @@ struct GuideCard: View {
     /// (navigating: Repeat / Next / Stop route; idle: Where am I / Start route to CIF); the
     /// describer's result / error; then either the rest of the route controls (Recenter, beacon +
     /// head pills, Simulate walk) or the rest of the idle picker (Repeat after arrival, Cancel route
-    /// start, Navigate to CIF from here, Simulate walk, the route-start status, `DestinationField`);
+    /// start, Cancel search while a MapKit route is being found (Step 70), Navigate to CIF from
+    /// here, Simulate walk, the route-start status, `DestinationField`);
     /// last, the route / location error line.
     ///
     /// UI audit 2026-09-13: one tall card became a stack of focused pieces — a status card
@@ -272,6 +273,19 @@ struct GuideCard: View {
                                 role: .destructive,
                                 hint: "Stops waiting for obstacle detection and does not start guidance") {
                         model.cancelRouteStart()
+                    }
+                }
+                // Step 70: while "Finding a route to …" runs (up to 15 s waiting for a fix, then the
+                // MapKit search) the idle card had no way to take it back by touch: Go and Navigate
+                // to CIF are disabled, the suggestion list is cleared, and Stop route only exists while navigating.
+                // A wrong pick heard in "Finding a route to X." can now be cancelled here. It is the
+                // same `stopRoute()` a spoken "Stop" runs (it abandons a search in flight and says
+                // "Route stopped."), so no second cancel path exists to drift.
+                if model.isBuildingRoute {
+                    CKBigButton(title: "Cancel search", systemImage: "xmark.circle",
+                                role: .destructive,
+                                hint: "Stops finding a route and does not start guidance") {
+                        model.stopRoute()
                     }
                 }
                 // Search box + live suggestions + "Go" (⚠ test contract: the "Go" button and the
