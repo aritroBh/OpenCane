@@ -262,7 +262,7 @@ private func east(_ m: Double) -> Coordinate {
         ("follinger auditorium", "foellinger"), ("Fellinger", "foellinger"), ("Foelinger Auditorium", "foellinger"),
         ("Föllinger", "foellinger"), ("Foellinger Hall", "foellinger"),
         ("Altgeld", "altgeld"), ("Altgeld Hall", "altgeld"), ("Alt Geld Hall", "altgeld"), ("Altgelt", "altgeld"),
-        ("the math library", "altgeld"), ("Altgeld bell tower", "altgeld"),
+        ("Altgeld bell tower", "altgeld"),
         ("the I S R", "isr"), ("I.S.R.", "isr"),
         ("the Illini Union building", "illiniUnion"), ("union building", "illiniUnion"),
         ("Seibel", "siebel"), ("Seibel Center", "siebel"), ("Siebel building", "siebel"),
@@ -272,7 +272,10 @@ private func east(_ m: Double) -> Coordinate {
     }
     // Partial names still go to MapKit, and Green Street stays a free-text search (it is a street,
     // and the classifier tests pin "take me to Green Street" as the MapKit example).
-    for q in ["ECE Department Office", "Foellinger Street", "Green Street", "Green St", "Altgeld Park"] {
+    // Step 70 review: "Math Library" is not an Altgeld alias (Altgeld is under renovation; where the
+    // library is now is unverified), so it is a MapKit search too.
+    for q in ["ECE Department Office", "Foellinger Street", "Green Street", "Green St", "Altgeld Park",
+              "the math library", "Mathematics Library"] {
         #expect(CampusPlaces.match(q) == nil, "\(q)")
     }
 }

@@ -162,9 +162,12 @@ public enum CampusPlaces {
                     // OSM node 5424938807 (entrance=yes), Green Street (north) side. Verify on site:
                     // OSM also marks the building as under construction (renovation).
                     coordinate: Coordinate(latitude: 40.1095669, longitude: -88.2283666),
-                    // "Alt Geld" / "Altgelt" / "Old Geld": recogniser splits and mishearings.
+                    // "Alt Geld" / "Altgelt": recogniser splits and mishearings.
+                    // Step 70 review: no "Math Library" alias. Altgeld is under renovation and the
+                    // library's current location is unverified; a blind walker must not be routed to a
+                    // closed door by an alias. Unmatched, "Math Library" goes to a MapKit search.
                     aliases: ["Altgeld", "Altgeld Hall", "Alt Geld", "Alt Geld Hall", "Altgelt",
-                              "Altgelt Hall", "Altgeld Bell Tower", "Math Library", "Mathematics Library"]),
+                              "Altgelt Hall", "Altgeld Bell Tower"]),
     ]
 
     /// The mean of every entrance above: "campus", for the one job that needs a point and has no

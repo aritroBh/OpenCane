@@ -53,7 +53,8 @@ public enum PhoneToWatch: Sendable, Codable, Equatable {
     case obstacle(CueKind)
     /// Current instruction + distance for the watch face. `distanceM` in whole metres, −1 = unknown.
     /// Sent as application context (survives the watch app being closed); `PhoneWatchLink` drops a
-    /// status with the same text and a distance change under 5 m.
+    /// status that `statusIsRedundant` says adds nothing (same text, distance change under 5 m,
+    /// no known ↔ unknown switch).
     case status(instruction: String, distanceM: Int)
 
     /// Minimum distance change (m) that re-sends an unchanged instruction to the watch face.

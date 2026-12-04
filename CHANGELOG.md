@@ -95,7 +95,8 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 
 - Gazetteer: + ECEB, Foellinger Auditorium, Altgeld Hall (OSM entrance nodes fetched 2026-12-04,
   not walked; Altgeld is marked under construction in OSM). New aliases for misheard / spelled
-  forms ("I S R", "Illini Union Building", "Seibel", "Follinger", "E C E B"…). "Grainger's" now
+  forms ("I S R", "Illini Union Building", "Seibel", "Follinger", "E C E B"…; no "Math Library" —
+  its location is unverified). "Grainger's" now
   matches Grainger.
 - "Take me to CIF" at the CIF door: "You are already at CIF" instead of "No walking route found".
 - MapKit failures are spoken in plain words ("Apple Maps could not be reached…") instead of
