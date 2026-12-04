@@ -66,7 +66,7 @@ import Testing
 /// The walker's own words are kept: nothing recorded, or a recorded line that merely shares words
 /// with the transcript. "Line contains transcript" would drop "route" after the menu line.
 @Test func theWalkersOwnWordsAreKept() {
-    var empty = SelfHearFilter()
+    let empty = SelfHearFilter()
     #expect(empty.shouldDrop(transcript: "where am I", now: 5) == nil)
     var f = SelfHearFilter()
     f.record(line: "Head height.", at: 10)

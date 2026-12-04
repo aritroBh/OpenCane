@@ -2,6 +2,17 @@
 
 Build log for the hackathon. One entry per step; each ends with what to test on the phone.
 
+## Step 70 — idea-fair bug sweep (Fri Dec 4)
+
+### Fixed
+
+- **Linux CI could not build the test target.** `HeadNodDetectorTests.swift` `nod(at:)` built its
+  `(Double, Double)` tuples in one untyped closure expression; Swift 6.2 on Linux gave up with
+  "unable to type-check this expression in reasonable time", so the manual `logic-tests` job
+  (`swift:6.2` container) failed before running a test. The closure is now explicitly typed and
+  split into three `let`s. Also `SelfHearFilterTests.swift:69` `var empty` → `let` (warning).
+- Verification: `swift test` on Linux Swift 6.2 — 919 tests in 23 suites passed, exit 0.
+
 ## Step 69 — adversarial audit hardening (Tue Sep 22)
 
 Audit scope: Logic stress tests, route-history data flow, cloud consent boundaries, iOS 26 SDK
