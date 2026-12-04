@@ -221,7 +221,7 @@ final class CloudSync {
         // row this one is not. (It is only ever set for a walk whose row never opened.)
         // Step 70: if the previous walk's row is still being inserted, its close is that row's —
         // keep it for the in-flight insert instead of dropping it (the walk was never closed).
-        if openingTrip { inFlightClose = pendingClose }
+        if openingTrip, inFlightClose == nil { inFlightClose = pendingClose }   // never overwrite an older walk's close
         pendingClose = nil
         pendingTrip = pending
         openPendingTrip()

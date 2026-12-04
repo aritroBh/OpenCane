@@ -856,7 +856,14 @@ final class AppModel {
     /// is spoken (the walker was told it went on). Callers: `updateLowLight` on `didExitDark`,
     /// `stopRoute`, `endRouteQuietly`, arrival (`wireNav`).
     private func releaseAppTorch() {
-        torchProbing = false             // Step 70: a pending probe must not relight it
+        // Step 70: a pending probe must not relight it — and it must end the policy's probe
+        // here, because the probe task returns early once `torchProbing` is false (leaving
+        // `LowLightPolicy` stuck "probing" would stop every later dead-zone probe).
+        if torchProbing {
+            torchProbing = false
+            _ = lowLight.endProbe(now: lastReportTime)
+            torchConfirmationMuted = false
+        }
         guard torchLitByApp else { return }
         setTorch(false, byApp: true)
         logLight()
