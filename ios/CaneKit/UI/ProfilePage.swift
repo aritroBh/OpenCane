@@ -13,6 +13,9 @@
 
 import CaneKitLogic
 import SwiftUI
+#if canImport(UIKit)
+import UIKit   // Step 70: `UITextContentType` / `UIKeyboardType` in `EditMedicalIDSheet.field`
+#endif
 
 /// Profile page: Emergency Medical ID card, mobility fitness stats, and profile editor.
 struct ProfilePage: View {
@@ -294,10 +297,11 @@ struct ProfilePage: View {
                     icon: "flag.checkered"
                 )
 
-                // Step 70: nothing ever sets `averagePaceMps`, so this tile always showed a made-up
-                // 1.2 m/s — read aloud as a fact to the walker and shown to the demo audience.
-                // Now: the stored average if one ever exists, else this trip's real pace once it has
-                // a minute and ten metres behind it, else "—".
+                // Step 70: `averagePaceMps` is only set by a successful CMPedometer query
+                // (`MedicalProfileStore.refreshMobilityStats`); without one (simulator, Motion
+                // permission denied) this tile showed a made-up 1.2 m/s, read aloud as a fact.
+                // Now: the stored pedometer pace when there is one, else this trip's real pace once
+                // it has a minute and ten metres behind it, else "—".
                 metricTile(
                     title: "Pace",
                     value: paceMps.map { String(format: "%.1f m/s", $0) } ?? "—",

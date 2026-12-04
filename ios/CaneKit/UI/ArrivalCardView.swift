@@ -59,11 +59,14 @@ struct ArrivalCardView: View {
     }
 
     /// The card's VoiceOver label: `TripTracker.spokenSummary` plus "Steps unavailable." when
-    /// there is no step source, plus the trip error when there is one.
+    /// there is no step source (the same condition as the visible line), plus the trip error.
     /// - Parameter trip: the tracker the card is drawn from.
     private func spokenLabel(_ trip: TripTracker) -> String {
         var line = trip.spokenSummary(destination: model.nav.arrived ? "Arrived" : "So far")
-        if trip.steps == nil { line += " Steps unavailable." }
+        // Step 70 (review): keyed on `stepSource` like the visible line, not `steps == nil`, so a
+        // pedometer that has not reported yet is not spoken as "unavailable" under a visible
+        // "Steps from the phone pedometer".
+        if trip.stepSource != "HealthKit" && trip.stepSource != "Pedometer" { line += " Steps unavailable." }
         if let err = trip.lastError { line += " Problem: \(err)" }
         return line
     }
