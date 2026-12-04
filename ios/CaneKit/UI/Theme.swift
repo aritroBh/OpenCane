@@ -317,7 +317,11 @@ struct CKBigButton: View {
                         Text(subtitle)
                             .font(CKFont.secondary)
                             .foregroundStyle(role == .primary ? CKColor.onAccent.opacity(0.75) : CKColor.textSecondary)
-                            .lineLimit(1)
+                            // Step 70: was `lineLimit(1)`. This stacked shape is the one used at
+                            // accessibility text sizes, where one line truncated every subtitle
+                            // ("Walks the…") — against the never-truncate rule above.
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }

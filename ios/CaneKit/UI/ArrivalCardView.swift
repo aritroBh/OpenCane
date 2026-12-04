@@ -10,8 +10,8 @@
 //  and it has no Describe / Done buttons (Guide's "Where am I" is the describe path).
 //
 //  Accessibility contract: the whole card is one combined element whose label is
-//  `TripTracker.spokenSummary(destination:)`, so VoiceOver hears one sentence instead of six
-//  fragments. No XCUITest queries it (a simulator walk never arrives).
+//  `TripTracker.spokenSummary(destination:)` (plus "Steps unavailable." and the trip error when
+//  there is one, Step 70), so VoiceOver hears one sentence instead of six fragments. No XCUITest queries it (a simulator walk never arrives).
 //
 //  Owner / caller: `GuidePage` in ContentView.swift, below `GuideCard`, only while
 //  `nav.isNavigating || nav.arrived`. Data: `AppModel.trip` (`TripTracker`: distance from GPS
@@ -50,8 +50,22 @@ struct ArrivalCardView: View {
             }
         }
         // One VoiceOver sentence for the whole card (spoken summary from TripTracker).
+        // Step 70: the replacement label used to drop the step-source line and the red error
+        // (e.g. a HealthKit refusal) — a sighted helper saw why steps were missing, VoiceOver
+        // never said it. The error is appended; `.updatesFrequently` because the numbers tick.
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(trip.spokenSummary(destination: model.nav.arrived ? "Arrived" : "So far"))
+        .accessibilityLabel(spokenLabel(trip))
+        .accessibilityAddTraits(.updatesFrequently)
+    }
+
+    /// The card's VoiceOver label: `TripTracker.spokenSummary` plus "Steps unavailable." when
+    /// there is no step source, plus the trip error when there is one.
+    /// - Parameter trip: the tracker the card is drawn from.
+    private func spokenLabel(_ trip: TripTracker) -> String {
+        var line = trip.spokenSummary(destination: model.nav.arrived ? "Arrived" : "So far")
+        if trip.steps == nil { line += " Steps unavailable." }
+        if let err = trip.lastError { line += " Problem: \(err)" }
+        return line
     }
 
     /// One stat column: a large tabular value (`CKFont.tile`, shrinks to 60 % before it would

@@ -11,8 +11,11 @@
 //  Tab changes do not speak through SpeechQueue — VoiceOver already announces the selected
 //  button; a spoken cue would double-speak (design.md §7).
 //
-//  Accessibility contract: ⚠ test contract labels "Guide", "Sense", "Settings", "Profile"
-//  (CaneKitUITests + CaneKitVisualTour). Hit target ≥ `CKMetrics.touchTarget` (60 pt).
+//  Accessibility contract: ⚠ test contract labels "Guide", "Details", "Settings", "Profile"
+//  (`RootTab.title`; CaneKitUITests + CaneKitVisualTour). Hit target ≥ `CKMetrics.touchTarget`
+//  (60 pt). The visible word under each symbol stops growing at xxxLarge (a four-column bar cannot
+//  hold an accessibility-size word); a long press shows the Large Content Viewer instead, the
+//  way the system tab bar does (Step 70).
 //
 //  Owner / caller: `ContentView.body` (`CKTabBar(selection: $tab)` under the page).
 //  Tests: `CaneKitUITests.testAccessibilityLabelsExist` and the `openTab(_:)` helper the other
@@ -160,12 +163,21 @@ struct CKTabBar: View {
                     .foregroundStyle(selected ? CKColor.textPrimary : CKColor.textSecondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    // Step 70: at accessibility text sizes "Settings" / "Details" truncated to
+                    // "Sett…" in a quarter-width column. Capped here; the Large Content Viewer
+                    // below shows the word big on a long press.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .accessibilityHidden(true)
             }
             .frame(maxWidth: .infinity, minHeight: CKMetrics.touchTarget)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        // Step 70: the system tab bar's accessibility-size behaviour (long press → big symbol and
+        // word in the centre of the screen). Does not change the VoiceOver label.
+        .accessibilityShowsLargeContentViewer {
+            Label(tab.title, systemImage: tab.systemImage)
+        }
         // ⚠ test contract: the label is exactly `tab.title`.
         .accessibilityLabel(tab.title)
         .accessibilityHint(tab.hint)

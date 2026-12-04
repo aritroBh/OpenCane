@@ -79,6 +79,18 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
   `heartbeatRefreshesBeforeStale`, `refusedSafetyTransitionHasRetryDelay`,
   `refusedInstructionChangeHasRetryDelay`. 939 green. No threshold was retuned (no device evidence).
 
+### Fixed — UI and accessibility (second pass)
+
+- Obstacles pill said "Steady / Depth trusted" with no depth at all (`LaneReport()` defaults to
+  trusted): now "No depth". VoiceOver says "not seen" like the tile.
+- Voice picker showed "Natural" selected with no ElevenLabs key; now shows "iPhone" (stored choice
+  kept). "Not saved yet — tap Save." hidden while Save is disabled. "Smoother camera" hint no longer
+  promises a smoother live view.
+- Profile Pace tile showed an invented 1.2 m/s: now the real trip pace or "—". Accessibility sizes
+  stack the header / rows; Medical ID fields have visible labels; Edit / Call hints.
+- Arrival card VoiceOver adds "Steps unavailable." and the trip error. Tab captions stop growing at
+  xxxLarge and support the Large Content Viewer. Big-button subtitles wrap.
+
 ### Reviewed, not changed
 
 - `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left
