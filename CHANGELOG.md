@@ -105,6 +105,13 @@ with a failing test. App code was not compiled in this session (no Xcode on the 
 - Tests: `step70CampusBuildingsAndMishearingsMatch`, `possessiveNamesMatchTheirPlace`,
   `step70DemoDestinationPhrasesRouteOnThePhone`, `alreadyAtTheDestinationIsNotARoute`.
 
+### Fixed — watch (second pass)
+
+- A status that could not reach the application context (session not activated yet, watch app not
+  installed) is retried on the next session callback; before, a relaunched watch could show an old
+  route's turn. A known ↔ unknown distance switch is no longer de-duplicated away.
+- "Phone not reachable" clears when the phone comes back. Test `watchStatusDedupKeepsMeaningfulChanges`.
+
 ### Reviewed, not changed
 
 - `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left
