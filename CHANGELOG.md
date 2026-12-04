@@ -4,14 +4,78 @@ Build log for the hackathon. One entry per step; each ends with what to test on 
 
 ## Step 70 — idea-fair bug sweep (Fri Dec 4)
 
-### Fixed
+Eight parallel reviewers (Logic cue/depth, Logic nav/geo, Logic voice/codecs, App/AppModel,
+Depth/Scene, Speech/Audio/Conversation, Nav/Trip/Alerts/Cloud/UI, config/scripts/secrets) read
+the whole tree. Every finding below was re-read against the code before fixing; Logic fixes start
+with a failing test. App code was not compiled in this session (no Xcode on the Linux host): run
+`make sim uitest e2e` on the Mac before the fair.
 
-- **Linux CI could not build the test target.** `HeadNodDetectorTests.swift` `nod(at:)` built its
-  `(Double, Double)` tuples in one untyped closure expression; Swift 6.2 on Linux gave up with
-  "unable to type-check this expression in reasonable time", so the manual `logic-tests` job
-  (`swift:6.2` container) failed before running a test. The closure is now explicitly typed and
-  split into three `let`s. Also `SelfHearFilterTests.swift:69` `var empty` → `let` (warning).
-- Verification: `swift test` on Linux Swift 6.2 — 919 tests in 23 suites passed, exit 0.
+### Fixed — safety
+
+- **Linux CI could not build the tests.** `HeadNodDetectorTests` `nod(at:)` timed out the Swift 6.2
+  type checker; typed and split. (`SelfHearFilterTests` `var` → `let`.)
+- **Main-actor freeze after a few voice questions.** `AppModel.observeVoiceForIsland` registered
+  two `withObservationTracking`s that each re-armed both, so observers grew like Fibonacci per
+  listen/think change; depth, haptics and speech all run on main. Now one tracking.
+- **A question switched a safety feature off.** "Is there a drop off near the bus stop?",
+  "why did hazard watch stop", "don't turn off haptics" matched substrings ("stop", "turn off
+  haptics"). Settings rules now take whole-word verbs and never act on a negated sentence or a
+  question (`settingSwitch`, `isNegatedOrQuestion`).
+- **"Stop the route" / "stop stop" / "cancel navigation" did not stop guidance** (went to the cloud).
+- **False fall alert to the family.** One low-g sample during a sweep armed a 1 s impact window; a
+  tip strike in it plus standing still tilted reported a fall. A dip shorter than
+  `minFreeFallSeconds` now resets. The fall line no longer says "Telling your family" when no
+  family client is configured.
+- **Safety speech under a voice hold.** A second `.safety` line queued behind the first while
+  dictating waited for the microphone to close or expired; `startNext` now lets a safety head play.
+- **Head-only blind could cold-start into "Head height."** (`NearHold`, torso band uncovered).
+- **ThreatWatch false weapon alarms / misses**: "I don't see a gun", "isn’t" (curly), "nobody",
+  plurals ("guns", "knives").
+- **Emergency number**: ASCII digits only; "+" survives a leading space or the bidi marks Contacts
+  adds; an extension is no longer glued onto the number. Profile hides the Call link for an empty number.
+
+### Fixed — reliability
+
+- GPS: `denied` was never cleared after a re-grant (status said "location denied" for good); a
+  denial mid-route dropped the navigation session and re-granting left it off (GPS died at screen
+  lock); a failed stream now restarts (2/5/10/30 s) while a route runs.
+- Arrival hint ("You are close to …") can now fire with no new fixes (it was cleared every tick
+  after 5 s). Stop pressed at arrival no longer cancels the arrival summary or closes the walk as
+  "stopped".
+- Torch probe could relight the torch after the route ended or after the walker used the switch.
+- Both cameras off / failed start no longer resumes ARKit in the background or says a false
+  "did not restart" at `.safety`.
+- Haptics: one player error left the cane silent until the next scene change; now the bounded retry.
+- Voice: a recogniser error after real words now answers the question; an unasked window closes silently.
+- Depth: `synchronize()` before `dropLatestImage()` on every re-run; no report ingested while
+  paused; no tilt / ground evaluation before ARKit has a pose. Weapon check runs before the stale-
+  reply gate (as its comment said). A cancelled describe no longer runs the on-device fallback.
+- Cloud: a slow trip insert no longer wipes a newer walk or loses the previous walk's close.
+  Medical ID uploaded once per edit, not twice. Step source reset per trip.
+- Hazard log: two different hazards of one kind 3 s apart are both recorded.
+- ElevenLabs: a non-audio 2xx is not cached; a cached clip that fails to play is deleted.
+- Wording: "1 meter" (not "1 meters"); settings subtitle "Says ready, then listens once";
+  `CueDecider` doc (a sweep freezes the head clock). e2e: no false "starved" warning on deliberate
+  stress gaps. README test count.
+
+### Reviewed, not changed
+
+- `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left
+  alone: it may be the owner's own test contact. Replace it if it is not yours.
+- Possible `SUPABASE_SECRET_KEY` in a local `Secrets.plist` (Step 45 note): the whole plist is
+  bundled into the app. Check and remove it locally; rotate if it was ever in a build.
+- Shallow clone: secret scan covered the last ~70 commits only; no key found in them.
+- Low / unreachable today: `DualCameraSession` runtime-error teardown, voice-lease release when the
+  restore closure says no, `ConversationCoordinator.cloudTask` never nil'd (log only), widget embed
+  check only under `WATCH=1` in `gen.sh`, the emergency answer window starting at queue time.
+
+### Verification
+
+- `swift test` (Linux, Swift 6.2): 932 tests in 23 suites passed, exit 0.
+- Not run here: `make sim`, `make uitest`, `make e2e`, device. Test on device: ask six voice
+  questions in a row (app stays responsive); say "is there a drop off near the bus stop" (drop-offs
+  stay on); "stop the route" ends guidance; tap the cane hard mid-sweep (no fall alert); stand 20 s
+  at the CIF door (hint plays); press Stop right at arrival (summary plays).
 
 ## Step 69 — adversarial audit hardening (Tue Sep 22)
 
