@@ -40,3 +40,16 @@ import Testing
     #expect(GeoMath.wrap360(-1e-14) < 360)
     #expect(GeoMath.wrap360(-1e-14) >= 0)
 }
+
+@Test func arrivalHintOutlivesTheStaleFixPause() {
+    #expect(!NavigationHealth.isFresh(timestamp: 0, now: 25))
+    #expect(NavigationHealth.usableForArrivalHint(timestamp: 0, now: 25))
+    #expect(!NavigationHealth.usableForArrivalHint(timestamp: 0, now: 61))
+    #expect(!NavigationHealth.usableForArrivalHint(timestamp: 10, now: 5))
+}
+
+@Test func oneMeterIsSingular() {
+    #expect(SpokenDistance.meters(1) == "1 meter")
+    #expect(SpokenDistance.meters(0) == "0 meters")
+    #expect(SpokenDistance.meters(12) == "12 meters")
+}

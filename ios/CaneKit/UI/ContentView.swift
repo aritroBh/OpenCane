@@ -555,7 +555,7 @@ private struct SettingsPage: View {
             CKRowDivider()
             // Step 58 (voice shell) listening toggles.
             CKToggleRow(title: "Listen when the app opens",
-                        subtitle: "Reads the menu, then listens once",
+                        subtitle: "Says ready, then listens once",
                         isOn: model.listenOnLaunch)
             CKToggleRow(title: "Keep listening after answers",
                         subtitle: "Gives you a moment to ask a follow-up",

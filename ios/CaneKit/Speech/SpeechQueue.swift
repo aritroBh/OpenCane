@@ -1845,7 +1845,10 @@ final class SpeechQueue {
     private func startNext(after endedPriority: SpeechPriority?) {
         let now = Date().timeIntervalSinceReferenceDate
         queue.removeAll { $0.expires < now }
-        guard let head = queue.first, !interrupted, !voiceHeld else {
+        // Step 70: `.safety` still breaks through a voice hold here too. A second safety line
+        // queued behind the first ("Head height." then "Close.") used to wait for the microphone
+        // to close, or expire unspoken. The queue is sorted by band, so a queued safety line is the head.
+        guard let head = queue.first, !interrupted, !voiceHeld || head.priority == .safety else {
             inGap = false
             isSpeaking = false
             return

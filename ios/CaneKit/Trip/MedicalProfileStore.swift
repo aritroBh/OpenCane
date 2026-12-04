@@ -81,8 +81,7 @@ public final class MedicalProfileStore {
 
     public var profile: CKMedicalProfile {
         didSet {
-            save()
-            onProfileSaved?(profile)
+            save()                       // Step 70: `save()` already calls `onProfileSaved` (was uploaded twice)
         }
     }
 

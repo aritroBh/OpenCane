@@ -193,7 +193,9 @@ struct ProfilePage: View {
                     Spacer()
 
                     // Same digits the voice call dials (`EmergencyConfirm.telDigits`, Step 59).
-                    if let phoneURL = URL(string: "tel:\(EmergencyConfirm.telDigits(contact.phone))") {
+                    // Step 70: no Call button for an empty number ("tel:" is a valid URL that dials nothing).
+                    if !EmergencyConfirm.telDigits(contact.phone).isEmpty,
+                       let phoneURL = URL(string: "tel:\(EmergencyConfirm.telDigits(contact.phone))") {
                         Link(destination: phoneURL) {
                             HStack(spacing: CKSpacing.xs) {
                                 Image(systemName: "phone.fill")

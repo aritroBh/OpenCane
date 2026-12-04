@@ -818,7 +818,15 @@ final class AppModel {
             try? await Task.sleep(for: .seconds(wait))
             guard let self, self.torchProbing else { return }
             self.torchProbing = false
+            // Step 70: the route ended, or the walker used the switch, during the probe second
+            // (`releaseAppTorch` / a walker `setTorch` clear `torchLitByApp`): never relight.
             let lit = self.lowLight.endProbe(now: self.lastReportTime)
+            guard self.torchLitByApp, self.nav.isNavigating else {
+                self.torchConfirmationMuted = false
+                if lit { self.lightState = .lit }
+                self.logger.event("light", ["action": "probe_abandoned", "lux": self.ambientLux ?? -1])
+                return
+            }
             if lit {
                 self.lightState = .lit
                 self.torchLitByApp = false
@@ -848,6 +856,7 @@ final class AppModel {
     /// is spoken (the walker was told it went on). Callers: `updateLowLight` on `didExitDark`,
     /// `stopRoute`, `endRouteQuietly`, arrival (`wireNav`).
     private func releaseAppTorch() {
+        torchProbing = false             // Step 70: a pending probe must not relight it
         guard torchLitByApp else { return }
         setTorch(false, byApp: true)
         logLight()
@@ -1679,19 +1688,20 @@ final class AppModel {
     /// Re-arms itself on every change (`withObservationTracking` fires once). The controller ignores
     /// it when no activity is running (voice never starts one) and when nothing changed.
     /// Caller: `start()`.
+    ///
+    /// ⚠ Step 70: ONE `withObservationTracking` reads all three properties. Two separate trackings
+    /// each re-armed both on every change while the other one stayed live, so the observer count
+    /// grew like Fibonacci per voice interaction and after a few queries froze the main actor
+    /// (depth, haptics and speech all run there).
     private func observeVoiceForIsland() {
         guard let voiceInput, let conversation else { return }
-        let listening = withObservationTracking {
-            voiceInput.isListening || voiceInput.isStarting
+        let phase = withObservationTracking {
+            (listening: voiceInput.isListening || voiceInput.isStarting,
+             thinking: conversation.isProcessing)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.observeVoiceForIsland() }
         }
-        let thinking = withObservationTracking {
-            conversation.isProcessing
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in self?.observeVoiceForIsland() }
-        }
-        liveActivity.setVoicePhase(listening: listening, thinking: thinking)
+        liveActivity.setVoicePhase(listening: phase.listening, thinking: phase.thinking)
     }
 
     private func observeLaunchHealth() {
@@ -2442,16 +2452,21 @@ final class AppModel {
                     && (self.bothCameras.backConnected || self.bothCameras.frontConnected)
                 if !running {
                     await self.bothCameras.stop()
-                    self.depth.resume()
-                    self.haptics.resume()
-                    self.hazards.start()
-                    if self.faceHeadTrackingEnabled { self.faceHead.start() }
+                    // Step 70: backgrounded while this awaited — `.active` → `resumeARKitPipelines`
+                    // owns the restart; resuming ARKit in the background ran it there.
+                    let foreground = UIApplication.shared.applicationState == .active
+                    if foreground {
+                        self.depth.resume()
+                        self.haptics.resume()
+                        self.hazards.start()
+                        if self.faceHeadTrackingEnabled { self.faceHead.start() }
+                    }
                     self.applyingBothCameras = true
                     self.bothCamerasEnabled = false
                     self.applyingBothCameras = false
                     let why = self.bothCameras.lastError ?? "The cameras did not start."
                     self.routeError = why
-                    self.speech.say("\(why) Obstacle detection is back on.", .nav, ttl: 12)
+                    if foreground { self.speech.say("\(why) Obstacle detection is back on.", .nav, ttl: 12) }
                     self.logger.event("both_cameras", ["action": "start_failed_recovered",
                                                        "why": why])
                 } else if let error = self.bothCameras.lastError {
@@ -2464,6 +2479,14 @@ final class AppModel {
             serializeBothCameras { [weak self] in
                 guard let self else { return }
                 await self.bothCameras.stop()
+                // Step 70: locked while `stop()` awaited — the `.active` transition
+                // (`resumeARKitPipelines`) restarts ARKit; here it would run in the background and
+                // then report a false "did not restart" at `.safety`.
+                guard UIApplication.shared.applicationState == .active else {
+                    self.logger.event("both_cameras", ["action": "stop", "thermal": thermal,
+                                                       "hardware_cost": cost, "background": true])
+                    return
+                }
                 // ARKit comes back exactly as it was: `resume()` keeps the world map and does not
                 // reset tracking, and the hazard scanner restarts with it.
                 self.depth.resume()
@@ -2482,7 +2505,7 @@ final class AppModel {
                 // must not wait 2 s for it.
                 Task { [weak self] in
                     try? await Task.sleep(for: .seconds(2))
-                    guard let self else { return }
+                    guard let self, UIApplication.shared.applicationState == .active else { return }
                     let back = self.depth.isRunning && self.depth.fps > 0
                     self.logger.event("both_cameras", ["action": "depth_after",
                                                        "depth_fps": Self.round1(self.depth.fps),
@@ -4502,7 +4525,10 @@ final class AppModel {
         family.fall(lat: location.fix?.coordinate.latitude,
                     lng: location.fix?.coordinate.longitude,
                     note: "Possible fall: the cane went over and stayed down.")
-        speech.say("Possible fall detected. Telling your family.", .nav, ttl: 10)
+        // Step 70: only claim the family is being told when a client exists to tell them.
+        speech.say(family.isConfigured ? "Possible fall detected. Telling your family."
+                                       : "Possible fall detected. Family alerts are not set up.",
+                   .nav, ttl: 10)
         logger.event("fall", ["impact_g": fall.impactG, "rest_tilt": fall.restTiltDegrees,
                               "ar_t": fall.at])
     }

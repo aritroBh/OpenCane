@@ -234,7 +234,12 @@ nonisolated struct FallbackVLMClient: VLMClient {
         }
         do { return try await primary.describe(jpeg: jpeg, prompt: prompt) }
         catch is CancellationError { throw CancellationError() }
-        catch { return try await fallback.describe(jpeg: jpeg, prompt: prompt) }
+        catch {
+            // Step 70: a cancelled URLSession request throws URLError(.cancelled), not
+            // CancellationError — do not burn the on-device model on a describe nobody wants.
+            if Task.isCancelled { throw CancellationError() }
+            return try await fallback.describe(jpeg: jpeg, prompt: prompt)
+        }
     }
 
     /// Same fallback order as `describe`, but the answer carries who wrote it: when the cloud
@@ -247,6 +252,7 @@ nonisolated struct FallbackVLMClient: VLMClient {
         do { return try await primary.describeScene(jpeg: jpeg) }
         catch is CancellationError { throw CancellationError() }
         catch {
+            if Task.isCancelled { throw CancellationError() }   // Step 70: see `describe`
             let cloudMs = Self.ms(since: started)
             var answer = try await fallback.describeScene(jpeg: jpeg)
             answer.cloudMs = cloudMs

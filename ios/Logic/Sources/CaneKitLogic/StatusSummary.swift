@@ -274,8 +274,8 @@ public enum StatusSummary {
         guard f.gpsAccuracyM >= 0 else { return gpsUnknownAccuracyLine }
         let metres = Int(f.gpsAccuracyM.rounded())
         return f.gpsAccuracyM <= weakGPSAccuracyM
-            ? "GPS good, within \(metres) meters."
-            : "GPS weak, \(metres) meters. Waypoint cues are paused."
+            ? "GPS good, within \(SpokenDistance.meters(metres))."
+            : "GPS weak, \(SpokenDistance.meters(metres)). Waypoint cues are paused."
     }
 
     /// Audio: where speech is coming out, and whether the beacon can use head direction.
@@ -332,7 +332,7 @@ public enum StatusSummary {
         if !line.hasSuffix(".") { line += "." }
         // The distance is CoreLocation's, measured to the next waypoint; nil means no estimate yet
         // and is left out rather than spoken as a zero.
-        if let metres = f.metresToNext { line += " \(metres) meters to the next point." }
+        if let metres = f.metresToNext { line += " \(SpokenDistance.meters(metres)) to the next point." }
         return line
     }
 

@@ -387,8 +387,10 @@ final class DepthEngine {
         processor.settings.withLock { $0.maxRate = Double(rate) }
         guard isRunning else { return }
         session.pause()
-        processor.dropLatestImage()
+        // Step 70: drain the depth queue first, then drop — an old-session frame still in flight
+        // would otherwise rewrite `latestImage` after the drop (same order as `pause()`).
         processor.synchronize()
+        processor.dropLatestImage()
         invalidateReadiness(at: ProcessInfo.processInfo.systemUptime)
         let config = makeConfiguration(mesh: meshEnabled)
         configuration = config
@@ -423,8 +425,10 @@ final class DepthEngine {
         if !wanted { faceAnchorSeen = false }
         guard isRunning else { return }
         session.pause()
-        processor.dropLatestImage()
+        // Step 70: drain the depth queue first, then drop — an old-session frame still in flight
+        // would otherwise rewrite `latestImage` after the drop (same order as `pause()`).
         processor.synchronize()
+        processor.dropLatestImage()
         invalidateReadiness(at: ProcessInfo.processInfo.systemUptime)
         let config = makeConfiguration(mesh: meshEnabled)
         configuration = config
@@ -460,8 +464,10 @@ final class DepthEngine {
             return
         }
         session.pause()
-        processor.dropLatestImage()
+        // Step 70: drain the depth queue first, then drop — an old-session frame still in flight
+        // would otherwise rewrite `latestImage` after the drop (same order as `pause()`).
         processor.synchronize()
+        processor.dropLatestImage()
         invalidateReadiness(at: ProcessInfo.processInfo.systemUptime)
         let config = makeConfiguration(mesh: on)
         configuration = config
@@ -494,8 +500,10 @@ final class DepthEngine {
             return
         }
         session.pause()
-        processor.dropLatestImage()
+        // Step 70: drain the depth queue first, then drop — an old-session frame still in flight
+        // would otherwise rewrite `latestImage` after the drop (same order as `pause()`).
         processor.synchronize()
+        processor.dropLatestImage()
         invalidateReadiness(at: ProcessInfo.processInfo.systemUptime)
         let config = makeConfiguration(mesh: meshEnabled)
         configuration = config

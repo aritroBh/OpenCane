@@ -369,6 +369,13 @@ public enum VLMResponse {
 /// ⚠ Changing a phrase changes every cached natural-voice warning line: the new wording misses the
 /// mp3 cache until it is re-synthesized (`SpokenPhrases.warningLines`).
 public enum SpokenDistance {
+
+    /// Step 70: "1 meter" / "N meters" for a whole-metre figure in a sentence ("in 1 meters" was
+    /// spoken by Repeat, the passed-by line and the status lines).
+    /// - Parameter metres: a whole number of metres.
+    public static func meters(_ metres: Int) -> String {
+        metres == 1 ? "1 meter" : "\(metres) meters"
+    }
     /// "One meter", "Two meters", "Half a meter" — `phrase` with its first letter upper-cased,
     /// for the distance-first warning lines ("Two meters ahead, door."). `.capitalized` is wrong
     /// here: it title-cases every word ("One And A Half Meters"). Empty stays empty.
