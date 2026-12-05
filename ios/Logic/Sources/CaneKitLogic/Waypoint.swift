@@ -169,6 +169,14 @@ public struct RouteStepInput: Sendable, Equatable {
 
 /// Converts MapKit walking directions into route waypoints (any destination, not just the demo).
 public enum RouteBuilder {
+    /// Fence radius (m) of a MapKit waypoint before the last one. Pinned by `mapKitStepsBecomeWaypoints`.
+    public static let turnRadiusM: Double = 15
+    /// Fence radius (m) of a MapKit route's arrival waypoint. Step 70: also the distance at which
+    /// `DestinationPicker.alreadyThere` refuses to plan a route at all (the walker is inside the
+    /// arrival fence before the first step). Pinned by `mapKitStepsBecomeWaypoints`,
+    /// `alreadyAtTheDestinationIsNotARoute`.
+    public static let arrivalRadiusM: Double = 20
+
     /// Converts MapKit steps into the same waypoint list the recorded route uses:
     /// a waypoint at the end of each step, spoken with the *next* step's instruction,
     /// `crossing` when that instruction mentions crossing, radius 15 m (20 m for arrival).
@@ -191,7 +199,7 @@ public enum RouteBuilder {
             let crossing = say.range(of: "cross", options: .caseInsensitive) != nil
             let bearing: Double? = isLast ? nil : GeoMath.bearingDegrees(from: end, to: usable[i + 1].points.last!)
             out.append(Waypoint(id: i + 1, lat: end.latitude, lon: end.longitude,
-                                radiusM: isLast ? 20 : 15,
+                                radiusM: isLast ? arrivalRadiusM : turnRadiusM,
                                 say: say.isEmpty ? "Continue." : say,
                                 crossing: crossing, bearingNextDeg: bearing))
         }

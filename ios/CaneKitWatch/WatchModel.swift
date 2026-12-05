@@ -69,8 +69,13 @@ final class WatchModel {
     private(set) var keepAlive = "none"
     /// Last user-visible problem ("Phone not reachable", "Update the phone app", a transport error,
     /// "HealthKit refused", "Workout: …", "Runtime session: …"); cleared when a send is attempted
-    /// on a reachable link and when the workout reports running. Shown in red under the buttons.
+    /// on a reachable link and when the workout reports running ("Phone not reachable" also when
+    /// reachability returns). Shown in red under the buttons.
     private(set) var lastError: String?
+
+    /// The `lastError` text for a press made while the phone could not be reached; the relay's
+    /// reachability callback clears exactly this text when the link returns (Step 70).
+    private static let notReachableText = "Phone not reachable"
 
     // MARK: Private
 
@@ -126,6 +131,10 @@ final class WatchModel {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.phoneReachable = reachable
+                // Step 70: the red "Phone not reachable" line used to stay on screen after the
+                // link came back (it was cleared only by the next press), telling a walker the
+                // buttons were still dead. Clear that one message when reachability returns.
+                if reachable, self.lastError == Self.notReachableText { self.lastError = nil }
                 // Status sent while we were asleep lands in the application context.
                 if let msg = WatchEnvelope.decodePhoneToWatch(WCSession.default.receivedApplicationContext) {
                     self.handle(msg)
@@ -207,7 +216,7 @@ final class WatchModel {
         let session = WCSession.default
         guard session.activationState == .activated, session.isReachable,
               let dict = try? WatchEnvelope.encode(cmd) else {
-            lastError = "Phone not reachable"
+            lastError = Self.notReachableText
             play(.retry)                    // never .failure: that pattern means "head height"
             return
         }

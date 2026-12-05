@@ -52,22 +52,40 @@ public enum ThreatWatch {
         "gun", "handgun", "pistol", "revolver", "rifle", "shotgun", "firearm",
         "knife", "blade", "machete", "weapon",
         "robber", "robbery", "mugger", "mugging", "attacker", "assailant", "intruder",
+        // Step 70: plurals. Only whole words match, so "two men with guns" was never a sighting.
+        "guns", "handguns", "pistols", "revolvers", "rifles", "shotguns", "firearms",
+        "knives", "blades", "machetes", "weapons",
+        "robbers", "muggers", "attackers", "assailants", "intruders",
     ]
 
-    /// Phrases that contain a term but are not a threat. Checked before the term itself, so
-    /// "knife and fork" never becomes an alert.
+    /// Phrases that contain a term but are not a threat. Blanked out before the terms are read
+    /// (only the phrase itself, not the rest of the reply), so "knife and fork" never becomes an
+    /// alert.
     public static let benignPhrases: [String] = [
         "knife and fork", "fork and knife", "butter knife", "kitchen knife", "table knife",
         "pocket knife", "nail gun", "glue gun", "water gun", "toy gun", "squirt gun",
         "spray gun", "heat gun", "gun shop", "knife shop", "shotgun microphone",
         "knife block", "cutlery",
+        // Step 70: everyday blades / plural cutlery. A park or a room described by the scene
+        // model says these far more often than it sees a blade weapon, and the plurals added
+        // above made "blades of grass" a possible-robbery email.
+        "blade of grass", "blades of grass", "grass blade", "fan blade", "razor blade",
+        "wiper blade", "turbine blade", "rotor blade", "shoulder blade", "saw blade",
+        "skate blade", "knives and forks", "forks and knives",
     ]
 
     /// Words that, immediately before a term, invert it. A hazard model answers "no weapons
     /// visible" far more often than it reports one.
     public static let negations: [String] = [
         "no", "not", "without", "never", "isn't", "aren't", "wasn't", "no visible", "none",
+        // Step 70: and any word ending in "n't" ("don't", "can't", "doesn't"), see `isNegation`.
+        "nobody", "nothing", "neither", "nor",
     ]
+
+    /// Step 70: a negating word — in `negations`, or any contraction ending in "n't".
+    static func isNegation(_ w: String) -> Bool {
+        negations.contains(w) || w.hasSuffix("n't")
+    }
 
     /// Words that end a negation's reach, so a new clause can still report a weapon. Without
     /// these, "no cars, but a man with a gun" would be silently swallowed by the leading "no".
@@ -82,18 +100,25 @@ public enum ThreatWatch {
     /// clause: negation is armed by a negating word and disarmed by a sentence end or a
     /// contrasting conjunction ("no cars, **but** a man with a gun" must still alert).
     public static func sighting(in text: String) -> ThreatSighting? {
-        let lower = text.lowercased()
+        // Step 70: a curly apostrophe (models emit U+2019) split "isn’t" into "isn" + "t" and lost
+        // the negation.
+        var lower = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
         guard !lower.isEmpty else { return nil }
 
-        // A benign phrase disarms the whole sentence: "he was holding a knife and fork".
-        for phrase in benignPhrases where lower.contains(phrase) { return nil }
+        // A benign phrase hides only itself: "he was holding a knife and fork" is not an alert.
+        // Step 70 (review): it used to disarm the WHOLE reply, and with park words such as
+        // "blades of grass" on the list, "a man with a gun stands on the blades of grass" was
+        // silently dropped. Each occurrence is blanked to a space, so the rest is still read.
+        for phrase in benignPhrases where lower.contains(phrase) {
+            lower = lower.replacingOccurrences(of: phrase, with: " ")
+        }
 
         var word = ""
         var negated = false
 
         /// Applies one completed word; returns the sighting if it is an armed threat term.
         func take(_ w: String) -> ThreatSighting? {
-            if negations.contains(w) { negated = true; return nil }
+            if isNegation(w) { negated = true; return nil }
             if clauseResets.contains(w) { negated = false; return nil }
             if terms.contains(w), !negated {
                 return ThreatSighting(term: w, text: text.trimmingCharacters(in: .whitespacesAndNewlines))

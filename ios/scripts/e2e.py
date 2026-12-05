@@ -476,9 +476,8 @@ def fix_cadence(events: list[dict]) -> tuple[int, float, float, float]:
     return len(ts), round(gaps[len(gaps) // 2], 2), round(gaps[-1], 2), round(ts[-1] - ts[0], 1)
 
 
-# Module-level so `check` can append without a return value. ⚠ `main` clears it only after
-# `run_scenario` returns, so when a scenario raises (harness error) the previous scenario's warnings
-# are copied into this scenario's report entry and printed again.
+# Module-level so `check` can append without a return value. `main` clears it at the top of each
+# scenario's `try` (Step 70: this comment used to say "only after `run_scenario` returns").
 warnings: list[str] = []   # non-failing notes for the report (reset per scenario in main)
 
 
@@ -489,8 +488,11 @@ warnings: list[str] = []   # non-failing notes for the report (reset per scenari
 # wrong_turn: ≥ 1 "Veer right.". streetview also: ≥ 8 answered describes, ≥ 6 distinct described
 # frames, ≥ 5 distinct scanned frames, ≥ 1 clean hazard-watch reply. `seconds` = run_scenario's wall
 # clock (0 disables the span test).
-def check(name: str, events: list[dict], seconds: float = 0.0) -> list[str]:
-    """Return a list of failures (empty = pass). Non-failing notes go to `warnings`."""
+def check(name: str, events: list[dict], seconds: float = 0.0, gap_s: float = 0.0) -> list[str]:
+    """Return a list of failures (empty = pass). Non-failing notes go to `warnings`.
+
+    `gap_s`: the stress dropout length; a deliberate gap is not starvation (Step 70).
+    """
     fails: list[str] = []
     said = speech(events)
     cues = navcues(events)
@@ -511,7 +513,7 @@ def check(name: str, events: list[dict], seconds: float = 0.0) -> list[str]:
     # run (span vs elapsed) — a run can be starved in any of the three ways and only the last one
     # caught the 2026-09-11 `clean` failure. `seconds` includes launch and the post-arrival wait,
     # so a healthy span is ~96% of it; 60% is comfortably clear of that and of any simctl pause.
-    starved = (median_dt > 1.5 or fixes < 30 or max_dt > 15
+    starved = (median_dt > 1.5 or fixes < 30 or max_dt > 15 + gap_s
                or (seconds > 0 and span < 0.6 * seconds))
     if starved:
         warnings.append(f"GPS replay starved: {fixes} fixes, median {median_dt} s apart, largest "
@@ -725,7 +727,8 @@ def main() -> int:
                 route_file = None if trace["route"] == "bundled" else str(IOS / trace["route"])
                 res = run_scenario(udid, name, flat, args.speed, route_file=route_file, segments=segments,
                                    gap_s=args.gap_s, log_name=f"{name}-s{args.seed}")
-                fails = check(name, res["events"], res["seconds"] - args.gap_s * (len(segments) - 1))
+                fails = check(name, res["events"], res["seconds"] - args.gap_s * (len(segments) - 1),
+                              gap_s=args.gap_s if len(segments) > 1 else 0.0)
                 more, extra["stress"] = check_stress(res["events"], wps, args.max_lines_per_min)
                 fails += more
             else:

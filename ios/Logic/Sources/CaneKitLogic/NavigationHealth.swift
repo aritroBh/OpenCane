@@ -26,4 +26,16 @@ public enum NavigationHealth {
         let age = now - timestamp
         return age >= 0 && age < maxFixAge
     }
+
+    /// Step 70: how old the retained fix may be and still count for the arrival hint ("You are
+    /// close to …, press Next to finish"). CoreLocation stops sending fixes to a walker standing
+    /// still, so the hint must keep running past `maxFixAge` — the walker has not moved.
+    public static let arrivalHintMaxFixAge: TimeInterval = 60
+
+    /// Step 70: whether a retained fix still counts for the arrival hint at `now`.
+    public static func usableForArrivalHint(timestamp: TimeInterval, now: TimeInterval) -> Bool {
+        guard timestamp.isFinite, now.isFinite else { return false }
+        let age = now - timestamp
+        return age >= 0 && age <= arrivalHintMaxFixAge
+    }
 }

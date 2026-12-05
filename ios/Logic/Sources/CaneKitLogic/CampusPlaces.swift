@@ -5,7 +5,7 @@
 //  Where "take me to …" goes. Three pure pieces the app's `RouteSource` uses before and after
 //  MapKit:
 //    · `CampusPlaces` — a small UIUC gazetteer (CIF, ISR / Townsend Hall, Grainger, Illini Union,
-//      Siebel, Main Library, ARC) mapping spoken / typed aliases to an entrance coordinate. It is
+//      Siebel, Main Library, ARC; Step 70: ECEB, Foellinger Auditorium, Altgeld Hall) mapping spoken / typed aliases to an entrance coordinate. It is
 //      checked before any MapKit search: MKLocalSearch's answer for "Grainger" on the phone was
 //      a supply store, and "CIF" matched nothing useful.
 //    · `DestinationPicker` — when the gazetteer has no match, choose the nearest reasonable
@@ -37,8 +37,11 @@
 //      (`gazetteerEndpointsAreTheRouteFileEntrances`). The other entrances are OSM entrance nodes
 //      queried 2026-09-11 and have NOT been walked: verify on site.
 //    · Every `name` is itself an alias (`everyCampusPlaceNameRoundTripsThroughMatch`, Step 62).
-//    · ⚠ The ids are the raw values of the app's `CampusDestination` AppEnum
-//      (`campusPlaceIdsArePinned`): rename both together.
+//    · ⚠ The first seven ids are the raw values of the app's `CampusDestination` AppEnum
+//      (`campusPlaceIdsArePinned`): rename both together. Places appended after them (Step 70:
+//      eceb, foellinger, altgeld) have no AppEnum case — voice and typed field only.
+//    · Green Street is deliberately NOT a place: it is a street a mile long, and "take me to Green
+//      Street" is the pinned example of a free-text MapKit search (ConversationLogicTests).
 //  Tests: CampusPlacesTests.swift.
 //
 
@@ -80,7 +83,8 @@ public struct CampusPlace: Sendable, Equatable, Identifiable {
 /// `everyCampusPlaceNameRoundTripsThroughMatch`.
 public enum CampusPlaces {
 
-    /// Every known place, in the order the app's AppEnum lists them.
+    /// Every known place: first the seven the app's AppEnum lists, in its order, then the Step 70
+    /// additions (no AppEnum case).
     /// Sources: CIF / ISR = route_isr_cif.json waypoints 9 / 1; the rest are OpenStreetMap
     /// entrance nodes (Overpass, queried 2026-09-11), verify on site before relying on them.
     public static let all: [CampusPlace] = [
@@ -95,9 +99,11 @@ public enum CampusPlaces {
                     // route_isr_cif.json WP1 (OSM entrance node 5418851678, ISR south vestibule).
                     coordinate: Coordinate(latitude: 40.10949, longitude: -88.22135),
                     // "Townsend Hall doors" (Step 62) is the spoken name itself, so `match(name)` round-trips.
+                    // Step 70: "I S R" — the recogniser spells initialisms out ("take me to the I S R"
+                    // searched MapKit for "The I S R"), like "C I F" above.
                     aliases: ["ISR", "Townsend", "Townsend Hall", "ISR Townsend Hall",
                               "Illinois Street Residence Hall", "Illinois Street Residence Halls",
-                              "Townsend Hall doors"]),
+                              "Townsend Hall doors", "I S R"]),
         CampusPlace(id: "grainger", name: "Grainger Engineering Library",
                     // OSM entrance node 5296014632, Springfield Avenue side. Verify on site.
                     coordinate: Coordinate(latitude: 40.1125612, longitude: -88.2272830),
@@ -113,14 +119,18 @@ public enum CampusPlaces {
         CampusPlace(id: "illiniUnion", name: "the Illini Union",
                     // OSM entrance node 5399191831 (entrance=main), Green Street side. Verify on site.
                     coordinate: Coordinate(latitude: 40.1098522, longitude: -88.2272312),
-                    aliases: ["Illini Union", "Union", "Student Union", "Illini Student Union"]),
+                    // Step 70: "Illini Union building" / "Union building" searched MapKit.
+                    aliases: ["Illini Union", "Union", "Student Union", "Illini Student Union",
+                              "Illini Union Building", "Union Building"]),
         CampusPlace(id: "siebel", name: "the Siebel Center",
                     // OSM entrance node 5427072676 (entrance=main), Goodwin Avenue side. Verify on site.
                     coordinate: Coordinate(latitude: 40.1141046, longitude: -88.2243039),
                     // "Sift" is the common speech-recognition mishearing of "Siebel".
                     aliases: ["Siebel", "Siebel Center", "Siebel Center for Computer Science",
                               "Thomas Siebel Center", "Thomas M Siebel Center for Computer Science",
-                              "Sift", "Sift Center"]),
+                              "Sift", "Sift Center",
+                              // Step 70: the common misspellings a recogniser or a typist produces.
+                              "Seibel", "Seibel Center", "Siebel Building"]),
         CampusPlace(id: "mainLibrary", name: "the Main Library",
                     // OSM entrance node 12981484012, Gregory Drive side. Verify on site.
                     coordinate: Coordinate(latitude: 40.1043031, longitude: -88.2287797),
@@ -129,6 +139,35 @@ public enum CampusPlaces {
                     // OSM entrance node 10030491837 (entrance=main), Peabody Drive side. Verify on site.
                     coordinate: Coordinate(latitude: 40.1012749, longitude: -88.2360184),
                     aliases: ["ARC", "Activities and Recreation Center", "ARC gym"]),
+        // Step 70: three more buildings walkers name at the idea fair. Appended AFTER the seven
+        // `CampusDestination` (Siri AppEnum) ids, which stay first and in order
+        // (`campusPlaceIdsArePinned`); these have no AppEnum case, so they are reached by voice
+        // ("take me to ECEB") and the typed field, not by a Siri App Shortcut phrase.
+        // Coordinates: OSM entrance nodes read from api.openstreetmap.org on 2026-12-04. NOT walked.
+        CampusPlace(id: "eceb", name: "the Electrical and Computer Engineering Building",
+                    // OSM node 3076004225 (entrance=main), Wright Street side. Verify on site.
+                    coordinate: Coordinate(latitude: 40.1146292, longitude: -88.2286745),
+                    // "E C E B" / "ECE B": the recogniser spells the initialism out.
+                    aliases: ["ECEB", "E C E B", "ECE B", "ECE Building", "ECE",
+                              "Electrical and Computer Engineering Building",
+                              "Electrical and Computer Engineering", "Electrical Engineering Building"]),
+        CampusPlace(id: "foellinger", name: "Foellinger Auditorium",
+                    // OSM node 5421642576 (entrance=yes), Main Quad (north) side. Verify on site.
+                    coordinate: Coordinate(latitude: 40.1061848, longitude: -88.2272754),
+                    // "Follinger" / "Fellinger" / "Foelinger": how the name is heard and typed.
+                    aliases: ["Foellinger", "Foellinger Auditorium", "Foellinger Hall",
+                              "Follinger", "Follinger Auditorium", "Fellinger", "Fellinger Auditorium",
+                              "Foelinger", "Foelinger Auditorium"]),
+        CampusPlace(id: "altgeld", name: "Altgeld Hall",
+                    // OSM node 5424938807 (entrance=yes), Green Street (north) side. Verify on site:
+                    // OSM also marks the building as under construction (renovation).
+                    coordinate: Coordinate(latitude: 40.1095669, longitude: -88.2283666),
+                    // "Alt Geld" / "Altgelt": recogniser splits and mishearings.
+                    // Step 70 review: no "Math Library" alias. Altgeld is under renovation and the
+                    // library's current location is unverified; a blind walker must not be routed to a
+                    // closed door by an alias. Unmatched, "Math Library" goes to a MapKit search.
+                    aliases: ["Altgeld", "Altgeld Hall", "Alt Geld", "Alt Geld Hall", "Altgelt",
+                              "Altgelt Hall", "Altgeld Bell Tower"]),
     ]
 
     /// The mean of every entrance above: "campus", for the one job that needs a point and has no
@@ -160,14 +199,19 @@ public enum CampusPlaces {
         all.first { $0.id == id }
     }
 
-    /// Comparable form of a place name: lower case, accents folded, dots and apostrophes removed
+    /// Comparable form of a place name: lower case, accents folded, a possessive "'s" dropped
+    /// (Step 70: "Grainger's" = "Grainger"), dots and apostrophes removed
     /// ("C.I.F." → "cif"), every other non-alphanumeric character a space, `fillerWords` dropped,
     /// single spaces. Also used by `DestinationPicker` for its name match, by
     /// `DestinationSuggestions` (and the app's `DestinationSearch` / `DestinationField`) for the
     /// minimum query length, and by `FastPathIntentClassifier` for its gazetteer lookup.
     /// A query that is only filler or punctuation ("the", "?") normalizes to "".
     public static func normalize(_ text: String) -> String {
+        // Step 70: a possessive "'s" is dropped before the apostrophes go ("take me to Grainger's"
+        // searched MapKit for "Grainger's"; "graingers" matched no alias). Only after an apostrophe,
+        // so a name that really ends in "s" ("Main Stacks") is untouched.
         let folded = text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).lowercased()
+            .replacingOccurrences(of: #"['\x{2019}]s\b"#, with: "", options: .regularExpression)
         var cleaned = ""
         for ch in folded {
             if ch == "." || ch == "'" || ch == "\u{2019}" { continue }
@@ -196,7 +240,7 @@ public struct PlaceCandidate: Sendable, Equatable {
 
 /// Chooses which MKLocalSearch result to walk to (MapKit's first result was often far away).
 /// Pinned by `searchPicksTheNearestReasonableResult`, `nameMatchesBeatNearerUnrelatedResults`,
-/// `nothingWithinWalkingRangeIsNotFound`.
+/// `nothingWithinWalkingRangeIsNotFound`, `alreadyAtTheDestinationIsNotARoute` (Step 70).
 public enum DestinationPicker {
     /// Straight-line walking range, metres: anything farther is not a CaneKit walk, so it counts
     /// as "not found" rather than a 40 km route to a same-named store in another town. Matches
@@ -226,6 +270,19 @@ public enum DestinationPicker {
         }
         let pool = named.isEmpty ? inRange : named
         return pool.min { $0.distance < $1.distance }?.index
+    }
+
+    /// Step 70: true when `origin` is already inside the arrival fence of `destination`
+    /// (≤ `RouteBuilder.arrivalRadiusM`, 20 m). "Take me to CIF" said at the CIF door used to reach
+    /// MKDirections, which answers a zero-length walk with an error or a route whose first fix
+    /// already "arrives" — the walker heard "No walking route found" while standing at the door.
+    /// `RouteSource.directions` checks this first and throws `RouteError.alreadyThere`.
+    /// Pinned by `alreadyAtTheDestinationIsNotARoute`.
+    /// - Parameters:
+    ///   - origin: the walker's GPS fix.
+    ///   - destination: the entrance or picked result about to be routed to.
+    public static func alreadyThere(_ origin: Coordinate, at destination: Coordinate) -> Bool {
+        GeoMath.distanceMeters(origin, destination) <= RouteBuilder.arrivalRadiusM
     }
 }
 

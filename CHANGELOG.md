@@ -2,6 +2,159 @@
 
 Build log for the hackathon. One entry per step; each ends with what to test on the phone.
 
+## Step 70 — idea-fair bug sweep (Fri Dec 4)
+
+Eight parallel reviewers (Logic cue/depth, Logic nav/geo, Logic voice/codecs, App/AppModel,
+Depth/Scene, Speech/Audio/Conversation, Nav/Trip/Alerts/Cloud/UI, config/scripts/secrets) read
+the whole tree. Every finding below was re-read against the code before fixing; Logic fixes start
+with a failing test. App code was not compiled in this session (no Xcode on the Linux host): run
+`make sim uitest e2e` on the Mac before the fair.
+
+### Fixed — safety
+
+- **Linux CI could not build the tests.** `HeadNodDetectorTests` `nod(at:)` timed out the Swift 6.2
+  type checker; typed and split. (`SelfHearFilterTests` `var` → `let`.)
+- **Main-actor freeze after a few voice questions.** `AppModel.observeVoiceForIsland` registered
+  two `withObservationTracking`s that each re-armed both, so observers grew like Fibonacci per
+  listen/think change; depth, haptics and speech all run on main. Now one tracking.
+- **A question switched a safety feature off.** "Is there a drop off near the bus stop?",
+  "why did hazard watch stop", "don't turn off haptics" matched substrings ("stop", "turn off
+  haptics"). Settings rules now take whole-word verbs and never act on a negated sentence or a
+  question (`settingSwitch`, `isNegatedOrQuestion`).
+- **"Stop the route" / "stop stop" / "cancel navigation" did not stop guidance** (went to the cloud).
+- **False fall alert to the family.** One low-g sample during a sweep armed a 1 s impact window; a
+  tip strike in it plus standing still tilted reported a fall. A dip shorter than
+  `minFreeFallSeconds` now resets. The fall line no longer says "Telling your family" when no
+  family client is configured.
+- **Safety speech under a voice hold.** A second `.safety` line queued behind the first while
+  dictating waited for the microphone to close or expired; `startNext` now lets a safety head play.
+- **Head-only blind could cold-start into "Head height."** (`NearHold`, torso band uncovered).
+- **ThreatWatch false weapon alarms / misses**: "I don't see a gun", "isn’t" (curly), "nobody",
+  plurals ("guns", "knives").
+- **Emergency number**: ASCII digits only; "+" survives a leading space or the bidi marks Contacts
+  adds; an extension is no longer glued onto the number. Profile hides the Call link for an empty number.
+
+### Fixed — reliability
+
+- GPS: `denied` was never cleared after a re-grant (status said "location denied" for good); a
+  denial mid-route dropped the navigation session and re-granting left it off (GPS died at screen
+  lock); a failed stream now restarts (2/5/10/30 s) while a route runs.
+- Arrival hint ("You are close to …") can now fire with no new fixes (it was cleared every tick
+  after 5 s). Stop pressed at arrival no longer cancels the arrival summary or closes the walk as
+  "stopped".
+- Torch probe could relight the torch after the route ended or after the walker used the switch.
+- Both cameras off / failed start no longer resumes ARKit in the background or says a false
+  "did not restart" at `.safety`.
+- Haptics: one player error left the cane silent until the next scene change; now the bounded retry.
+- Voice: a recogniser error after real words now answers the question; an unasked window closes silently.
+- Depth: `synchronize()` before `dropLatestImage()` on every re-run; no report ingested while
+  paused; no tilt / ground evaluation before ARKit has a pose. Weapon check runs before the stale-
+  reply gate (as its comment said). A cancelled describe no longer runs the on-device fallback.
+- Cloud: a slow trip insert no longer wipes a newer walk or loses the previous walk's close.
+  Medical ID uploaded once per edit, not twice. Step source reset per trip.
+- Hazard log: two different hazards of one kind 3 s apart are both recorded.
+- ElevenLabs: a non-audio 2xx is not cached; a cached clip that fails to play is deleted.
+- Wording: "1 meter" (not "1 meters"); settings subtitle "Says ready, then listens once";
+  `CueDecider` doc (a sweep freezes the head clock). e2e: no false "starved" warning on deliberate
+  stress gaps. README test count.
+
+### Fixed — haptics and Dynamic Island (second pass)
+
+- Geiger loop follows the *current* distance: it polls every 50 ms (`GeigerRate.pollSeconds`) and
+  taps when `GeigerRate.secondsUntilNextTap` says so. Before, a jump from 2 m to 0.5 m kept the
+  2 Hz pace for up to 0.5 s. Intensity ramp moved to `GeigerRate.intensity(distance:)` (same
+  values, never NaN).
+- Geiger loop stops itself after 2 s with no `play` / `setApproach` (`GeigerRate.staleAfterSeconds`):
+  outside a route an AR interruption left it tapping at the last distance forever.
+- Live Activity heartbeat: an unchanged snapshot is re-sent every 120 s
+  (`LiveActivityCoalescer.refreshAfter`), so a phone standing still never crosses the 5 min stale
+  date. Only fresh calls trigger it, so a frozen app still goes stale.
+- Live Activity trailing edge: a push refused by the 0.2 s / 0.8 s floors that carries real news (a
+  hazard clearing, a manual Next) is re-sent once when the floor ends
+  (`LiveActivityCoalescer.retryDelay`, `LiveActivityController.trailingTask`).
+- VoiceOver: compact-leading bubble read once (not once per glyph); minimal bubble and the lock-screen
+  circular control now have labels.
+- Tests: `geigerIntensityIsMonotonicAndBounded`, `geigerNextTapFollowsTheCurrentDistance`,
+  `geigerLoopGoesStaleWithoutUpdates`, `centreZoneClearsPastHysteresisWithoutChatter`,
+  `heartbeatRefreshesBeforeStale`, `refusedSafetyTransitionHasRetryDelay`,
+  `refusedInstructionChangeHasRetryDelay`. 939 green. No threshold was retuned (no device evidence).
+
+### Fixed — UI and accessibility (second pass)
+
+- Obstacles pill said "Steady / Depth trusted" with no depth at all (`LaneReport()` defaults to
+  trusted): now "No depth". VoiceOver says "not seen" like the tile.
+- Voice picker showed "Natural" selected with no ElevenLabs key; now shows "iPhone" (stored choice
+  kept). "Not saved yet — tap Save." hidden while Save is disabled. "Smoother camera" hint no longer
+  promises a smoother live view.
+- Profile Pace tile showed an invented 1.2 m/s: now the real trip pace or "—". Accessibility sizes
+  stack the header / rows; Medical ID fields have visible labels; Edit / Call hints.
+- Arrival card VoiceOver adds "Steps unavailable." and the trip error. Tab captions stop growing at
+  xxxLarge and support the Large Content Viewer. Big-button subtitles wrap.
+
+### Fixed — places and destinations (second pass)
+
+- Gazetteer: + ECEB, Foellinger Auditorium, Altgeld Hall (OSM entrance nodes fetched 2026-12-04,
+  not walked; Altgeld is marked under construction in OSM). New aliases for misheard / spelled
+  forms ("I S R", "Illini Union Building", "Seibel", "Follinger", "E C E B"…; no "Math Library" —
+  its location is unverified). "Grainger's" now
+  matches Grainger.
+- "Take me to CIF" at the CIF door: "You are already at CIF" instead of "No walking route found".
+- MapKit failures are spoken in plain words ("Apple Maps could not be reached…") instead of
+  `MKErrorDomain` text.
+- Destination search announces an empty / offline result to VoiceOver; "Cancel search" button while a
+  route is being built.
+- Tests: `step70CampusBuildingsAndMishearingsMatch`, `possessiveNamesMatchTheirPlace`,
+  `step70DemoDestinationPhrasesRouteOnThePhone`, `alreadyAtTheDestinationIsNotARoute`.
+
+### Fixed — watch (second pass)
+
+- A status that could not reach the application context (session not activated yet, watch app not
+  installed) is retried on the next session callback; before, a relaunched watch could show an old
+  route's turn. A known ↔ unknown distance switch is no longer de-duplicated away.
+- "Phone not reachable" clears when the phone comes back. Test `watchStatusDedupKeepsMeaningfulChanges`.
+
+### Fixed — voice (second pass)
+
+- The microphone lease is always released after listening: a skipped release left the session on
+  `.playAndRecord` (call-quality AirPods, no beacon) and Sound alerts refused for the rest of the run.
+- First AirPods press no longer fails "microphone is unavailable" when the input appears just after
+  activation (`VoiceInputGuard.startupRoute`, tests in `VoiceInputGuardTests`).
+- A finished conversation turn no longer logs a false `conv_error {reason: backgrounded}` on lock.
+- Not changed: ElevenLabs cache key omits format / settings (changing it would empty every cache
+  before the demo).
+
+### Fixed — leftovers (second pass)
+
+- Medical ID: a walker's real "O+" blood type was rewritten to "A-" on every launch (old seed
+  correction). Now runs once per install (fresh installs included) and saves.
+- Both cameras: a runtime error now tears the dead session down, so turning it on again works.
+- Family alerts: a 0 / negative / NaN obstacle distance never emails family; a clock step back of
+  more than one interval reopens the rate limit (a slightly older fix does not). A harmless phrase
+  now hides only itself ("a man with a gun on the blades of grass" still alerts). ThreatWatch: "blades of grass", fan / razor / wiper blades, "knives and
+  forks" are harmless.
+- Trip log: an unwritable log no longer grows memory without bound (256 KB cap).
+- `gen.sh`: the widget-embed (PlugIns 13) check runs on every generate, scoped to its own phase.
+
+### Reviewed, not changed
+
+- `EmergencyConfirmTests` / `docs/test_checklist.md` carry a real-looking number (+1 925…). Left
+  alone: it may be the owner's own test contact. Replace it if it is not yours.
+- Possible `SUPABASE_SECRET_KEY` in a local `Secrets.plist` (Step 45 note): the whole plist is
+  bundled into the app. Check and remove it locally; rotate if it was ever in a build.
+- Shallow clone: secret scan covered the last ~70 commits only; no key found in them.
+- The emergency answer window starting at queue time (low). The other low items from the first
+  pass are fixed in the second pass below / above.
+- Fall alert is sent at once with no cancel countdown (feature change; not for the fair).
+
+### Verification
+
+- `swift test` (Linux, Swift 6.2): 932 tests after the first pass; 951 tests in 23 suites after the
+  second pass (haptics, island, places, UI, watch, voice, leftovers + 7 adversarial reviews), exit 0.
+- Not run here: `make sim`, `make uitest`, `make e2e`, device. Test on device: ask six voice
+  questions in a row (app stays responsive); say "is there a drop off near the bus stop" (drop-offs
+  stay on); "stop the route" ends guidance; tap the cane hard mid-sweep (no fall alert); stand 20 s
+  at the CIF door (hint plays); press Stop right at arrival (summary plays).
+
 ## Step 69 — adversarial audit hardening (Tue Sep 22)
 
 Audit scope: Logic stress tests, route-history data flow, cloud consent boundaries, iOS 26 SDK

@@ -119,7 +119,8 @@ struct NavigateToCIFIntent: AppIntent {
 /// ⚠ Raw values are `CampusPlaces` ids (CaneKitLogic, pinned by `campusPlaceIdsArePinned`);
 /// `CampusPlaces.place(id:)` turns a case into the entrance coordinate.
 enum CampusDestination: String, AppEnum {
-    // One case per gazetteer place (raw value = `CampusPlace.id`): `cif` the Campus Instructional
+    // One case per original gazetteer place (the first seven `CampusPlaces.all` ids; Step 70's
+    // ECEB / Foellinger / Altgeld are voice and typed only, no Siri phrase) (raw value = `CampusPlace.id`): `cif` the Campus Instructional
     // Facility east entrance (the bundled route's last waypoint), `isr` Townsend Hall / ISR (the
     // route's start), `grainger` Grainger Engineering Library, `illiniUnion` the Illini Union,
     // `siebel` Siebel Center, `mainLibrary` the Main Library, `arc` the Activities and Recreation

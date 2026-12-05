@@ -124,9 +124,12 @@ private func east(_ m: Double) -> Coordinate {
     }
 }
 
-/// The ids are the app's `CampusDestination` raw values (AppIntents.swift): change both together.
+/// The first seven ids are the app's `CampusDestination` raw values (AppIntents.swift), in its
+/// order: change both together. Step 70 appended three places with no AppEnum case.
 @Test func campusPlaceIdsArePinned() {
-    #expect(CampusPlaces.all.map(\.id) == ["cif", "isr", "grainger", "illiniUnion", "siebel", "mainLibrary", "arc"])
+    #expect(CampusPlaces.all.prefix(7).map(\.id) == ["cif", "isr", "grainger", "illiniUnion", "siebel", "mainLibrary", "arc"])
+    #expect(CampusPlaces.all.dropFirst(7).map(\.id) == ["eceb", "foellinger", "altgeld"])
+    #expect(Set(CampusPlaces.all.map(\.id)).count == CampusPlaces.all.count)
     for p in CampusPlaces.all { #expect(CampusPlaces.place(id: p.id) == p) }
     #expect(CampusPlaces.place(id: "nope") == nil)
 }
@@ -243,4 +246,86 @@ private func east(_ m: Double) -> Coordinate {
     }
     #expect(FastPathIntentClassifier.classify(query: "take me to the Granger building")
             == .startRoute(destination: "Grainger Engineering Library"))
+}
+
+// MARK: - Step 70: more places, mishearings, possessives, already there
+
+/// Step 70: the buildings walkers name at the idea fair beyond the original seven — ECEB,
+/// Foellinger Auditorium, Altgeld Hall — and the spelled-out / misheard forms the recogniser writes.
+@Test func step70CampusBuildingsAndMishearingsMatch() {
+    let cases: [(String, String)] = [
+        ("ECEB", "eceb"), ("the E.C.E.B.", "eceb"), ("E C E B", "eceb"), ("ECE B", "eceb"),
+        ("ECE-B", "eceb"), ("the ECE building", "eceb"), ("ECE", "eceb"),
+        ("Electrical and Computer Engineering Building", "eceb"),
+        ("Electrical & Computer Engineering", "eceb"), ("electrical engineering building", "eceb"),
+        ("Foellinger", "foellinger"), ("Foellinger Auditorium", "foellinger"), ("Follinger", "foellinger"),
+        ("follinger auditorium", "foellinger"), ("Fellinger", "foellinger"), ("Foelinger Auditorium", "foellinger"),
+        ("Föllinger", "foellinger"), ("Foellinger Hall", "foellinger"),
+        ("Altgeld", "altgeld"), ("Altgeld Hall", "altgeld"), ("Alt Geld Hall", "altgeld"), ("Altgelt", "altgeld"),
+        ("Altgeld bell tower", "altgeld"),
+        ("the I S R", "isr"), ("I.S.R.", "isr"),
+        ("the Illini Union building", "illiniUnion"), ("union building", "illiniUnion"),
+        ("Seibel", "siebel"), ("Seibel Center", "siebel"), ("Siebel building", "siebel"),
+    ]
+    for (q, id) in cases {
+        #expect(CampusPlaces.match(q)?.id == id, "\(q) → \(id)")
+    }
+    // Partial names still go to MapKit, and Green Street stays a free-text search (it is a street,
+    // and the classifier tests pin "take me to Green Street" as the MapKit example).
+    // Step 70 review: "Math Library" is not an Altgeld alias (Altgeld is under renovation; where the
+    // library is now is unverified), so it is a MapKit search too.
+    for q in ["ECE Department Office", "Foellinger Street", "Green Street", "Green St", "Altgeld Park",
+              "the math library", "Mathematics Library"] {
+        #expect(CampusPlaces.match(q) == nil, "\(q)")
+    }
+}
+
+/// Step 70: a possessive is the place ("take me to Grainger's" searched MapKit), but only an
+/// apostrophe-s is dropped — a name that ends in "s" keeps it.
+@Test func possessiveNamesMatchTheirPlace() {
+    #expect(CampusPlaces.match("Grainger's")?.id == "grainger")
+    #expect(CampusPlaces.match("Grainger\u{2019}s")?.id == "grainger")
+    #expect(CampusPlaces.match("Siebel's")?.id == "siebel")
+    #expect(CampusPlaces.match("Main Stacks")?.id == "mainLibrary")
+    #expect(CampusPlaces.normalize("McDonald's") == "mcdonald")
+    #expect(CampusPlaces.normalize("O'Sullivan") == "osullivan")
+    #expect(FastPathIntentClassifier.classify(query: "take me to Grainger's")
+            == .startRoute(destination: "Grainger Engineering Library"))
+}
+
+/// Step 70: the voice phrases the demo uses set a destination on the phone, with no cloud turn —
+/// campus places by their spoken name, everything else as a MapKit search after an explicit verb.
+@Test func step70DemoDestinationPhrasesRouteOnThePhone() {
+    let campus: [(String, String)] = [
+        ("take me to Grainger", "Grainger Engineering Library"),
+        ("I want to go to the Union", "the Illini Union"),
+        ("take me to ECEB", "the Electrical and Computer Engineering Building"),
+        ("navigate to the E C E B please", "the Electrical and Computer Engineering Building"),
+        ("I want to go to Foellinger", "Foellinger Auditorium"),
+        ("directions to Altgeld Hall", "Altgeld Hall"),
+        ("how do I get to Follinger Auditorium", "Foellinger Auditorium"),
+        ("take me to the I S R", "the Townsend Hall doors"),
+        ("set destination to the Illini Union building", "the Illini Union"),
+        ("head to Altgeld", "Altgeld Hall"),
+    ]
+    for (q, name) in campus {
+        #expect(FastPathIntentClassifier.classify(query: q) == .startRoute(destination: name), "\(q)")
+        // The spoken name round-trips through the gazetteer (`AppModel.navigate(to:)` re-matches it).
+        #expect(CampusPlaces.match(name) != nil, "\(name)")
+    }
+    #expect(FastPathIntentClassifier.classify(query: "navigate to CIF from ISR") == .routeFromTo(from: "ISR", to: "CIF"))
+    #expect(FastPathIntentClassifier.classify(query: "take me to Starbucks") == .startRoute(destination: "Starbucks"))
+    #expect(FastPathIntentClassifier.classify(query: "navigate to Green Street") == .startRoute(destination: "Green Street"))
+}
+
+/// Step 70: a walker already inside the arrival fence (≤ 20 m) is told so instead of being sent
+/// to MKDirections for a zero-length route ("No walking route found" at the CIF door).
+@Test func alreadyAtTheDestinationIsNotARoute() {
+    #expect(RouteBuilder.arrivalRadiusM == 20)
+    #expect(RouteBuilder.turnRadiusM == 15)
+    #expect(DestinationPicker.alreadyThere(cif, at: cif))
+    #expect(DestinationPicker.alreadyThere(north(19), at: cif))
+    #expect(DestinationPicker.alreadyThere(east(-19.5), at: cif))
+    #expect(!DestinationPicker.alreadyThere(north(21), at: cif))
+    #expect(!DestinationPicker.alreadyThere(east(400), at: cif))
 }

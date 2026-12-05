@@ -34,8 +34,11 @@ private let hz = 50.0
 /// Half-sine nod: leaves `rest`, reaches `rest + amplitude` at mid-duration, back at `rest` at the end.
 private func nod(at start: Double, amplitude: Double = -20, duration: Double = 0.5, rest: Double = 0) -> [(Double, Double)] {
     let n = Int(duration * hz)
-    return (0...n).map { i in
-        (start + Double(i) / hz, rest + amplitude * sin(.pi * Double(i) / Double(n)))
+    return (0...n).map { (i: Int) -> (Double, Double) in
+        let phase: Double = Double.pi * Double(i) / Double(n)
+        let t: Double = start + Double(i) / hz
+        let pitch: Double = rest + amplitude * sin(phase)
+        return (t, pitch)
     }
 }
 

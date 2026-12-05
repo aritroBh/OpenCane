@@ -11,7 +11,8 @@
 #      python3 block below rewrites it in the Watch copy phase ONLY (it was a whole-file sed until
 #      2026-09-11, which also broke the widget embed), then asserts both embed phases and exits 1 if
 #      either is wrong. Set PATCH_WATCH_EMBED=0 to skip if a newer XcodeGen already does it right
-#      (the assertions are skipped with it, and with WATCH=0).
+#      (the watch assertion is skipped with it, and with WATCH=0; the widget PlugIns assertion
+#      always runs — Step 70).
 #
 # Callers: `make gen` and `make run` (ios/Makefile); CI's sim-build job runs `WATCH=0 scripts/gen.sh`.
 # AGENTS.md hard rule 5: CaneKit.xcodeproj is generated and git-ignored — edit project.yml, never the
@@ -72,6 +73,27 @@ echo "gen.sh: generated CaneKit.xcodeproj from $SPEC"
 
 # 2. Watch embed fix (XcodeGen #1613)
 PBX=CaneKit.xcodeproj/project.pbxproj
+
+# Step 70: checks the dstSubfolderSpec of ONE PBXCopyFilesBuildPhase block — the one containing
+# the marker text ($1: its name comment or dstPath) — instead of grepping the whole pbxproj, where
+# any other phase's spec satisfied the check. Exit 0 = that phase exists with spec $2, or no such
+# phase exists (nothing to assert); exit 1 = the phase exists with another spec.
+embed_phase_spec_is() {
+  python3 - "$PBX" "$1" "$2" <<'CHECK'
+import re, sys
+path, marker, spec = sys.argv[1], sys.argv[2], sys.argv[3]
+src = open(path).read()
+# A block's name comment sits before the `= {`, so include the preceding line in the match text.
+hits = []
+for m in re.finditer(r'[^\n]*= \{[^{}]*isa = PBXCopyFilesBuildPhase;[^{}]*\};', src, flags=re.S):
+    if marker in m.group(0):
+        hits.append(m.group(0))
+if not hits:
+    sys.exit(0)
+ok = all(re.search(r'dstSubfolderSpec = %s;' % re.escape(spec), b) for b in hits)
+sys.exit(0 if ok else 1)
+CHECK
+}
 if [ "$WATCH" = "1" ] && [ "$PATCH_WATCH_EMBED" = "1" ]; then
   # Single quotes: `$(CONTENTS_FOLDER_PATH)` is the literal Xcode build variable, not a subshell.
   if grep -q 'dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";' "$PBX"; then
@@ -99,19 +121,23 @@ open(path, 'w').write(out)
 PATCH
     echo "gen.sh: applied watch-embed patch (Watch phase only)"
   fi
-  # Assert the two embed phases are what they must be, rather than hoping. A widget that is not in
-  # PlugIns/ produces no error at build or run time — it just never runs.
-  if grep -q "Embed Foundation Extensions" "$PBX" && ! grep -q "dstSubfolderSpec = 13;" "$PBX"; then
-    echo "gen.sh: ERROR - the widget embed phase is not PlugIns (13); the Live Activity will not load" >&2
-    exit 1
-  fi
-  if grep -q 'dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";' "$PBX" && ! grep -q "dstSubfolderSpec = 16;" "$PBX"; then
+  # Step 70: scoped to the Watch copy phase (a global grep was satisfied by any phase's 16).
+  if ! embed_phase_spec_is "CONTENTS_FOLDER_PATH)/Watch" 16; then
     echo "gen.sh: ERROR - the watch embed phase is not the products directory (16)" >&2
     exit 1
   fi
   if ! grep -q "Embed Watch Content" "$PBX"; then
     echo "gen.sh: WARNING — no 'Embed Watch Content' phase found; the watch app will not be bundled" >&2
   fi
+fi
+
+# Step 70: the widget check runs for EVERY generate (WATCH=0 and PATCH_WATCH_EMBED=0 included): the
+# widget extension is independent of the watch, and a widget outside PlugIns/ produces no error at
+# build or run time — the Live Activity / Dynamic Island just never runs. Scoped to the "Embed
+# Foundation Extensions" phase itself. Two-step `if` (not `!` on the call) so set -e cannot skip it.
+if embed_phase_spec_is "Embed Foundation Extensions" 13; then :; else
+  echo "gen.sh: ERROR - the widget embed phase is not PlugIns (13); the Live Activity will not load" >&2
+  exit 1
 fi
 
 # Remove the temp phone-only spec. (With WATCH=1 the test is false; set -e ignores a failing

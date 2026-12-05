@@ -220,7 +220,7 @@ public struct StraightWalkDetector: Sendable, Equatable {
     /// Degrees: course change between consecutive fixes that still counts as "steady".
     public var maxCourseDelta: Double = 15
     /// Degrees: head-yaw change between consecutive fixes that still counts as "still"
-    /// (plain difference, not wrapped).
+    /// (wrapped to ±180°, Step 70).
     public var maxYawDelta: Double = 8
     /// Consecutive qualifying fixes (including the first) needed to report a straight stretch.
     public var requiredFixes: Int = 3
@@ -260,7 +260,7 @@ public struct StraightWalkDetector: Sendable, Equatable {
             return false
         }
         let steady = lastHeading.map { abs(GeoMath.wrap180(heading - $0)) < maxCourseDelta } ?? true
-        let still = lastYaw.map { abs(headYaw - $0) < maxYawDelta } ?? true
+        let still = lastYaw.map { abs(GeoMath.wrap180(headYaw - $0)) < maxYawDelta } ?? true   // Step 70: wrapped (179 → -179 is 2°)
         lastHeading = heading
         lastYaw = headYaw
         count = (steady && still) ? count + 1 : 1

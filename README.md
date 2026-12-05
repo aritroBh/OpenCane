@@ -73,7 +73,7 @@ and are stretch goals only.
 | [`AGENTS.md`](AGENTS.md) | **Read before editing.** Hard rules, "How we engineer", commands, and the deliberate behaviours that look like bugs. [`CLAUDE.md`](CLAUDE.md) is its short form. |
 | [`docs/README.md`](docs/README.md) | Index of every doc with when to read it, plus a "Where do I find…" table |
 | [`docs/CODE_REFERENCE.md`](docs/CODE_REFERENCE.md) | Map of every file, type and function, with the data-flow diagram |
-| [`CHANGELOG.md`](CHANGELOG.md) | Build log, newest first, one entry per step (Step 37 is the latest), each with its "test on device" list |
+| [`CHANGELOG.md`](CHANGELOG.md) | Build log, newest first, one entry per step, each with its "test on device" list |
 | [`ios/`](ios/) | The app (code name CaneKit, display name OpenCane): `CaneKit/` iPhone app, `CaneKitWatch/`, `CaneKitWidget/` Live Activity, `Shared/`, `Logic/` SwiftPM package (`CaneKitLogic`, every numeric decision + its unit tests), `CaneKitUITests/`, `project.yml` (XcodeGen), `Makefile`, `scripts/` (test, e2e, cue audit, probes). See [`ios/README.md`](ios/README.md). |
 | [`docs/`](docs/) | Design system, cue design v2 research, auditory-load notes, hands-free guide, device setup, route evidence, todo checklist, stress-test plan, ideas and pitch, `superpowers/` speech-load spec + plan |
 | [`hardware/`](hardware/) | Physical kit: `mount_screwless/` (the live mount, OpenSCAD source), `3d_print_files/` (print runbook; G-code/STLs generated locally), `mount/` (screwed draft + tilt model), `cane_tip/` (printed rolling ball tip) |
@@ -89,7 +89,7 @@ day-0 list is in [`ios/README.md` §1](ios/README.md#1-day-0-checklist).
 
 ```sh
 cd ios
-make test      # 567 logic tests; works with the Swift 6 toolchain / Command Line Tools alone
+make test      # the logic tests (951 at Step 70); works with the Swift 6 toolchain / Command Line Tools alone
 make gen       # generate CaneKit.xcodeproj; creates the git-ignored Secrets.plist from the template
 make sim17     # once: create the iPhone 17 Pro Max / iOS 27 simulator
 make sim       # simulator build

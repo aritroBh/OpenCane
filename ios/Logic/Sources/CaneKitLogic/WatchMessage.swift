@@ -22,7 +22,7 @@
 //  `encode(WatchToPhone)` in `send(_:)`, `decodePhoneToWatch` for messages and the application
 //  context). Isolation: nonisolated value types; the dictionaries are built and read on one actor.
 //  Tests: WatchMessageTests.swift (`phoneToWatchRoundTrips`, `watchToPhoneRoundTrips`,
-//  `unknownPayloadsDecodeToNil`).
+//  `unknownPayloadsDecodeToNil`, `watchStatusDedupKeepsMeaningfulChanges`).
 //
 
 import Foundation
@@ -53,8 +53,26 @@ public enum PhoneToWatch: Sendable, Codable, Equatable {
     case obstacle(CueKind)
     /// Current instruction + distance for the watch face. `distanceM` in whole metres, −1 = unknown.
     /// Sent as application context (survives the watch app being closed); `PhoneWatchLink` drops a
-    /// status with the same text and a distance change under 5 m.
+    /// status that `statusIsRedundant` says adds nothing (same text, distance change under 5 m,
+    /// no known ↔ unknown switch).
     case status(instruction: String, distanceM: Int)
+
+    /// Minimum distance change (m) that re-sends an unchanged instruction to the watch face.
+    public static let statusMinDistanceChangeM = 5
+
+    /// True when `next` adds nothing over `last` on the watch face, so `PhoneWatchLink` may skip
+    /// it: both are `.status`, the text is identical, both distances are known (≥ 0) or both
+    /// unknown (< 0), and they differ by less than `statusMinDistanceChangeM`.
+    /// Step 70: a known ↔ unknown switch (e.g. 3 m → -1) used to count as a < 5 m change and was
+    /// dropped, leaving a stale "3 m" title on the wrist. Non-status messages are never redundant.
+    /// Pinned by `watchStatusDedupKeepsMeaningfulChanges`.
+    public static func statusIsRedundant(_ next: PhoneToWatch, after last: PhoneToWatch?) -> Bool {
+        guard case .status(let text, let d) = next,
+              case .status(let lastText, let lastD)? = last, text == lastText else { return false }
+        if (d < 0) != (lastD < 0) { return false }
+        if d < 0 { return true }
+        return abs(d - lastD) < statusMinDistanceChangeM
+    }
 }
 
 /// Commands the watch sends to the phone (one per watch button / crown gesture).

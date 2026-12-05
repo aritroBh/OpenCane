@@ -13,7 +13,7 @@
 //  element per row ("Head row", "Torso row") instead of one for the whole grid.
 //
 //  Accessibility contract: tiles are hidden; each row is one element labelled "<Row> row" with
-//  a spoken value ("left one meter, center clear, right clear" / "no depth data").
+//  a spoken value ("left one meter, center clear, right not seen" / "no depth data").
 //  ⚠ test contract: testAccessibilityLabelsExist queries `app.otherElements["Head row"]`.
 //
 //  Owner / caller: `ObstaclesCard` (ContentView.swift), a leaf view that reads `depth.report` so
@@ -38,19 +38,29 @@ struct LaneGridView: View {
     /// Column names, left → right; used for the tile captions and the spoken row value.
     private static let laneNames = ["Left", "Center", "Right"]
 
-    /// "Obstacles" card: the trust pill right-aligned ("Trusted" = the gyro gate accepted the
-    /// frame, "Sweeping" = warnings paused while the cane swings), then the Head and Torso rows.
+    /// "Obstacles" card: the trust pill ("Steady" = the gyro gate accepted the frame, "Swinging" =
+    /// warnings paused while the cane swings, "No depth" = no depth frame yet), then the Head and
+    /// Torso rows.
     var body: some View {
         // UI audit 2026-09-13: pill beside the title's caption instead of alone on its own row;
         // "Trusted" / "Sweeping" → "Steady" / "Swinging" (what the cane is doing, in plain words).
         CKCard(title: "Obstacles", systemImage: "square.grid.3x2",
                caption: "Nearest thing in each direction, at head and body height.") {
             HStack {
-                CKStatusPill(text: report.isTrusted ? "Steady" : "Swinging",
-                             tone: report.isTrusted ? .trusted : .warning,
-                             systemImage: report.isTrusted ? "checkmark" : "arrow.left.arrow.right",
-                             spoken: report.isTrusted ? "Depth trusted" : "Sweeping, warnings paused",
-                             updatesFrequently: true)
+                // Step 70: `LaneReport()` defaults to `isTrusted: true`, so before the first depth
+                // frame (warm-up, a phone without LiDAR, ARKit paused in the background) the pill
+                // said "Steady" / "Depth trusted" over a grid of NO DATA tiles. No depth → a neutral
+                // "No depth" pill; the gyro words only describe frames that exist.
+                if report.depthAvailable {
+                    CKStatusPill(text: report.isTrusted ? "Steady" : "Swinging",
+                                 tone: report.isTrusted ? .trusted : .warning,
+                                 systemImage: report.isTrusted ? "checkmark" : "arrow.left.arrow.right",
+                                 spoken: report.isTrusted ? "Steady, depth trusted" : "Swinging, warnings paused",
+                                 updatesFrequently: true)
+                } else {
+                    CKStatusPill(text: "No depth", tone: .neutral, systemImage: "minus.circle",
+                                 spoken: "No depth data yet", updatesFrequently: true)
+                }
                 Spacer()
             }
             row(title: "Head", values: report.head, coverage: report.grid.headCoverage)
@@ -66,7 +76,7 @@ struct LaneGridView: View {
     ///   - title: "Head" or "Torso"; shown as the row caption and used in the label.
     ///   - values: three distances in metres, left → right (non-finite = nothing seen).
     ///   - coverage: per lane, whether the camera can see this band at the head-cue distance
-    ///     (`LaneGrid.headCoverage` / `torsoCoverage`, Step 51); false → the NO COVER tile.
+    ///     (`LaneGrid.headCoverage` / `torsoCoverage`, Step 51); false → the NOT SEEN tile.
     private func row(title: String, values: [Float], coverage: [Bool]) -> some View {
         VStack(alignment: .leading, spacing: CKSpacing.xs) {
             Text(title)
@@ -86,7 +96,7 @@ struct LaneGridView: View {
     }
 
     /// Spoken row value: "no depth data" without depth, else "left <d>, center <d>, right <d>"
-    /// where each <d> is "no cover" when the camera cannot see the band (Step 51, the NO COVER
+    /// where each <d> is "not seen" when the camera cannot see the band (Step 51, the NOT SEEN
     /// tile), `SpokenDistance.phrase` under 4.5 m, and "clear" otherwise (the same 4.5 m cutoff as
     /// the visible tile text).
     /// - Parameters:
@@ -96,7 +106,9 @@ struct LaneGridView: View {
         guard report.depthAvailable else { return "no depth data" }
         return (0..<3).map { i in
             let d = values[i]
-            let word = i < coverage.count && !coverage[i] ? "no cover"
+            // Step 70: "not seen", the same words as the tile (UI audit 2026-09-13 renamed the
+            // visible NO COVER to NOT SEEN; VoiceOver still said "no cover").
+            let word = i < coverage.count && !coverage[i] ? "not seen"
                 : (d.isFinite && d < 4.5 ? SpokenDistance.phrase(d) : "clear")
             return "\(Self.laneNames[i].lowercased()) \(word)"
         }.joined(separator: ", ")
@@ -107,7 +119,7 @@ struct LaneGridView: View {
 /// the row exposes the combined value.
 ///
 /// Three-way redundancy (design.md §0 rule 2): fill colour + level word (STOP / NEAR / FAR /
-/// CLEAR / NO DATA / NO COVER) + a number, so no state depends on colour alone. Text on a lane fill is
+/// CLEAR / NO DATA / NOT SEEN) + a number, so no state depends on colour alone. Text on a lane fill is
 /// `ink`; on the no-data / no-cover fill it is `textSecondary`.
 struct LaneTile: View {
     /// Column caption: "Left", "Center" or "Right".
@@ -118,7 +130,7 @@ struct LaneTile: View {
     let hasData: Bool
     /// False when the camera cannot see this height band at the head-cue distance (Step 51:
     /// `LaneGrid.headCoverage` / `torsoCoverage`; e.g. the head band on a 45° cane mount). The tile
-    /// then shows "—" / NO COVER on the no-data fill — never CLEAR (`TileLevel.noCover`).
+    /// then shows "—" / NOT SEEN on the no-data fill — never CLEAR (`TileLevel.noCover`).
     var covered: Bool = true
 
     /// Ladder level from CaneKitLogic (thresholds live there, not in the UI).

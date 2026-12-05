@@ -44,3 +44,19 @@ import Testing
     #expect(WatchEnvelope.decodePhoneToWatch(["m": Data("{\"teleport\":{}}".utf8)]) == nil)
     #expect(WatchEnvelope.decodeWatchToPhone(["m": Data("\"warp\"".utf8)]) == nil)
 }
+
+/// Step 70: the watch-face status de-duplication. Same text and a < 5 m move is redundant; new
+/// text, a ≥ 5 m move, the first status, and a switch between "unknown" (-1) and a known distance
+/// always go out (a 3 m → -1 change used to be dropped, leaving a stale distance on the wrist).
+@Test func watchStatusDedupKeepsMeaningfulChanges() {
+    let a = PhoneToWatch.status(instruction: "Turn left.", distanceM: 12)
+    #expect(PhoneToWatch.statusIsRedundant(a, after: nil) == false)
+    #expect(PhoneToWatch.statusIsRedundant(a, after: a))
+    #expect(PhoneToWatch.statusIsRedundant(.status(instruction: "Turn left.", distanceM: 8), after: a))
+    #expect(PhoneToWatch.statusIsRedundant(.status(instruction: "Turn left.", distanceM: 7), after: a) == false)
+    #expect(PhoneToWatch.statusIsRedundant(.status(instruction: "Cross.", distanceM: 12), after: a) == false)
+    let near = PhoneToWatch.status(instruction: "Turn left.", distanceM: 3)
+    #expect(PhoneToWatch.statusIsRedundant(.status(instruction: "Turn left.", distanceM: -1), after: near) == false)
+    #expect(PhoneToWatch.statusIsRedundant(near, after: .status(instruction: "Turn left.", distanceM: -1)) == false)
+    #expect(PhoneToWatch.statusIsRedundant(.nav(.turnLeft), after: a) == false)
+}

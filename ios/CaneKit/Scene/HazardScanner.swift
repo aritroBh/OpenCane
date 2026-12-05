@@ -338,16 +338,17 @@ final class HazardScanner {
                                          "source": lastWatchSource ?? "", "cloud_ms": outcome?.cloudMs ?? -1,
                                          "fallback_reason": lastWatchReason ?? ""]
             if isDark() { fields["light"] = "dark" }      // Step 49: evidence, not a gate
-            guard age <= maxAge else {
-                fields["dropped"] = "stale"
-                onDiagnostic?("hazard_watch", fields)
-                return
-            }
-            // Checked on the raw reply and before the age gate: a weapon a second ago still
+            // Checked on the raw reply and before the age gate (Step 70: it ran after it, so a
+            // stale reply naming a weapon was dropped): a weapon a second ago still
             // matters, even when the distance in the sentence has gone stale.
             if let sighting = ThreatWatch.sighting(in: reply) {
                 fields["threat"] = sighting.term
                 onThreat?(sighting, jpeg)
+            }
+            guard age <= maxAge else {
+                fields["dropped"] = "stale"
+                onDiagnostic?("hazard_watch", fields)
+                return
             }
             if age > distanceFreshFor { reply = HazardWatchPolicy.withoutDistance(reply) }
             let spoken = watchPolicy.line(forReply: reply, now: Date().timeIntervalSinceReferenceDate)

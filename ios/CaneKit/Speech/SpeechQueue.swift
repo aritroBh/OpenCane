@@ -569,6 +569,20 @@ final class SpeechQueue {
     /// notification observer is watching.
     var microphoneRouteSnapshot: SoundRecognitionRoute? { microphoneRoute }
 
+    /// Step 70: sample the live route while the microphone is held and settle the held snapshot
+    /// through `VoiceInputGuard.startupRoute(held:live:)` — only the benign startup `none → usable`
+    /// input settle on the same output is adopted (the same baseline update a route notification
+    /// would make), so the held route and the caller's guard never disagree. Returns nil on
+    /// `.playback` (no lease). Caller: `VoiceInputEngine.startEngine` once the engine runs, because
+    /// its first start is synchronous after the grant and no route notification can have arrived.
+    func settledMicrophoneRouteSnapshot() -> SoundRecognitionRoute? {
+        guard let held = microphoneRoute else { return nil }
+        let settled = VoiceInputGuard.startupRoute(held: held,
+                                                   live: Self.microphoneRoute(AVAudioSession.sharedInstance()))
+        microphoneRoute = settled
+        return settled
+    }
+
     /// Last failure while returning the microphone to `.playback`, if any. SoundWatcher includes
     /// this in its existing failure card/speech path instead of claiming a restore succeeded.
     /// Set by `restorePlaybackSession`; cleared by any successful `configureAudioSession`, grant or
@@ -1657,6 +1671,9 @@ final class SpeechQueue {
         synthesizer.speak(u)
     }
 
+    /// Step 70: the cached clip `player` is playing, so a decode failure can delete it.
+    @ObservationIgnored private var playingFileURL: URL?
+
     /// ElevenLabs backend: play a cached mp3 with `AVAudioPlayer` on the app audio session.
     ///
     /// A fresh `PlayerRelay` per line captures this line's `gen`; its `@Sendable` callback fires
@@ -1688,6 +1705,7 @@ final class SpeechQueue {
             p.delegate = relay
             playerRelay = relay
             player = p
+            playingFileURL = url
             // A resumed line starts at its clause, a quarter second early (`SpeechResume.clipTime`).
             p.currentTime = SpeechResume.clipTime(text: currentText, resumeUTF16: currentResumeFrom,
                                                   duration: p.duration)
@@ -1701,6 +1719,9 @@ final class SpeechQueue {
             }
         } catch {
             voiceError = "Playback: \(error.localizedDescription)"
+            // Step 70: an unreadable cached clip would fail like this on every play; delete it so
+            // the next prefetch / live miss fetches it again.
+            try? FileManager.default.removeItem(at: url)
             reportPlaybackFailure()
             speakSystem(SpeechResume.remainder(of: lastSpoken, from: currentResumeFrom), gen: gen)
         }
@@ -1714,6 +1735,9 @@ final class SpeechQueue {
         player?.stop()
         player = nil
         playerRelay = nil
+        // Step 70: a clip that fails to decode is bad for good; drop it from the cache.
+        if let bad = playingFileURL { try? FileManager.default.removeItem(at: bad) }
+        playingFileURL = nil
         voiceError = message.map { "Playback decode: \($0)" } ?? "Playback decode failed"
         // Invalidate a possible finish callback from the failed player before starting AVSpeech;
         // both delegate methods can be delivered for one failed AVAudioPlayer instance.
@@ -1845,7 +1869,10 @@ final class SpeechQueue {
     private func startNext(after endedPriority: SpeechPriority?) {
         let now = Date().timeIntervalSinceReferenceDate
         queue.removeAll { $0.expires < now }
-        guard let head = queue.first, !interrupted, !voiceHeld else {
+        // Step 70: `.safety` still breaks through a voice hold here too. A second safety line
+        // queued behind the first ("Head height." then "Close.") used to wait for the microphone
+        // to close, or expire unspoken. The queue is sorted by band, so a queued safety line is the head.
+        guard let head = queue.first, !interrupted, !voiceHeld || head.priority == .safety else {
             inGap = false
             isSpeaking = false
             return

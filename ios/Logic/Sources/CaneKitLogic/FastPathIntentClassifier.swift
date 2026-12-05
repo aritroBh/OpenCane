@@ -108,11 +108,13 @@ public enum FastPathIntentClassifier {
         }
 
         // 2. Settings: Silence / Unsilence Cane Haptics
-        if cleaned.contains("unsilence") || cleaned.contains("cane haptics on")
+        //    Step 70: skipped for a negated sentence ("don't turn off haptics" used to silence).
+        let negated = isNegatedOrQuestion(trimmed)
+        if !negated, cleaned.contains("unsilence") || cleaned.contains("cane haptics on")
             || cleaned.contains("turn on haptics") || cleaned.contains("resume haptics") {
             return .silenceCane(silenced: false)
         }
-        if cleaned.contains("silence cane") || cleaned.contains("quiet cane")
+        if !negated, cleaned.contains("silence cane") || cleaned.contains("quiet cane")
             || cleaned.contains("silence haptics") || cleaned.contains("turn off haptics")
             || cleaned.contains("cane silent") {
             return .silenceCane(silenced: true)
@@ -131,23 +133,18 @@ public enum FastPathIntentClassifier {
         // 3 matches exact phrases only ("please turn off the beacon" goes to the cloud).
         // 4. Settings: Ground Drop-offs — needs an on/off verb; "detect" counts as on. A drop-off
         //    phrase with no verb falls through to the later rules / the cloud.
+        //    Step 70: whole-word verbs only, and never for a question or a negated sentence
+        //    (`settingSwitch`): "is there a drop off near the bus stop" turned detection off.
         if cleaned.contains("dropoff") || cleaned.contains("drop off") || cleaned.contains("drop-off") {
-            if cleaned.contains("turn off") || cleaned.contains("disable") || cleaned.contains("stop") {
-                return .updateSetting(option: "dropOffs", enabled: false)
-            }
-            if cleaned.contains("turn on") || cleaned.contains("enable") || cleaned.contains("start")
-                || cleaned.contains("detect") {
-                return .updateSetting(option: "dropOffs", enabled: true)
+            if let on = settingSwitch(trimmed, extraOnWords: ["detect"]) {
+                return .updateSetting(option: "dropOffs", enabled: on)
             }
         }
 
         // 5. Settings: Hazard Watch
         if cleaned.contains("hazard watch") {
-            if cleaned.contains("turn off") || cleaned.contains("disable") || cleaned.contains("stop") {
-                return .updateSetting(option: "hazardWatch", enabled: false)
-            }
-            if cleaned.contains("turn on") || cleaned.contains("enable") || cleaned.contains("start") {
-                return .updateSetting(option: "hazardWatch", enabled: true)
+            if let on = settingSwitch(trimmed) {
+                return .updateSetting(option: "hazardWatch", enabled: on)
             }
         }
 
@@ -155,11 +152,8 @@ public enum FastPathIntentClassifier {
         //     status rule below, whose "head tracking" trigger would otherwise swallow "head nod".
         //     Pinned by `NodToTalkFastPathTests`.
         if cleaned.contains("nod to talk") || cleaned.contains("head nod") || cleaned.contains("nodding") {
-            if cleaned.contains("turn off") || cleaned.contains("disable") || cleaned.contains("stop") {
-                return .updateSetting(option: "nodToTalk", enabled: false)
-            }
-            if cleaned.contains("turn on") || cleaned.contains("enable") || cleaned.contains("start") {
-                return .updateSetting(option: "nodToTalk", enabled: true)
+            if let on = settingSwitch(trimmed) {
+                return .updateSetting(option: "nodToTalk", enabled: on)
             }
         }
 
@@ -283,6 +277,9 @@ public enum FastPathIntentClassifier {
     /// polite fillers dropped). Pinned by `stopPhrasesStillStopBehindRuleZero`, `politeStopPhrasesStillStop`.
     static let stopPhrases: Set<String> = [
         "stop", "stop route", "stop navigating", "stop navigation", "cancel route", "end route",
+        // Step 70: common forms that went to the cloud and let guidance run on.
+        "stop guidance", "stop guiding", "cancel navigation", "cancel guidance", "end navigation",
+        "end guidance",
     ]
 
     /// Words said before a stop that are not part of it ("please stop", "okay stop"). Rule 1 only.
@@ -293,10 +290,71 @@ public enum FastPathIntentClassifier {
     /// Review round Steps 67–68 (Muse #5).
     /// - Parameter query: the whitespace-trimmed query, any case.
     /// - Returns: the key, possibly empty.
+    /// Step 70: also drops "the" / "my" ("stop the route") and collapses a repeated word
+    /// ("stop stop" → "stop").
     static func stopKey(_ query: String) -> String {
         var w = words(query)
         while let first = w.first, leadingStopFillers.contains(first.key) { w.removeFirst() }
-        return trimTrailingFillers(w).map(\.key).joined(separator: " ")
+        var keys: [String] = []
+        for key in trimTrailingFillers(w).map(\.key) where key != "the" && key != "my" {
+            if keys.last != key { keys.append(key) }
+        }
+        return keys.joined(separator: " ")
+    }
+
+    /// Step 70: words that negate a settings command ("don't turn off haptics").
+    static let settingNegations: Set<String> = [
+        "dont", "not", "never", "no", "doesnt", "didnt", "cant", "wont", "shouldnt",
+    ]
+
+    /// Step 70: a first word that makes the sentence a question about a feature, not a command
+    /// ("is there a drop off near the bus stop", "why did hazard watch stop").
+    static let questionStarts: Set<String> = [
+        "is", "are", "should", "why", "where", "what", "when", "how", "does", "did", "will", "was",
+        "were", "which", "who", "has", "have",
+    ]
+
+    /// Polite openers dropped before the question check ("can you turn on hazard watch").
+    static let politeOpeners: [[String]] = [
+        ["can", "you"], ["could", "you"], ["would", "you"], ["will", "you"], ["please"], ["okay"], ["ok"],
+    ]
+
+    /// Step 70: true when the query is negated anywhere or opens like a question, after dropping
+    /// polite openers. A settings rule never acts on such a query; it goes to the cloud instead.
+    /// - Parameter query: the whitespace-trimmed query, any case.
+    static func isNegatedOrQuestion(_ query: String) -> Bool {
+        var keys = words(query).map(\.key)
+        if keys.contains(where: { settingNegations.contains($0) }) { return true }
+        var changed = true
+        while changed {
+            changed = false
+            for opener in politeOpeners where keys.count >= opener.count && Array(keys.prefix(opener.count)) == opener {
+                keys.removeFirst(opener.count); changed = true
+            }
+        }
+        guard let first = keys.first else { return false }
+        return questionStarts.contains(first)
+    }
+
+    /// Step 70: the on/off switch of a settings rule, from whole words only. Off: "turn off",
+    /// "switch off", "disable", "stop", "deactivate". On: "turn on", "switch on", "enable",
+    /// "start", "activate", plus `extraOnWords`. Nil for a negated sentence or a question
+    /// (`isNegatedOrQuestion`), or when no verb is present. Off wins when both appear.
+    /// - Parameters:
+    ///   - query: the whitespace-trimmed query, any case.
+    ///   - extraOnWords: extra single words that mean on ("detect" for drop-offs).
+    static func settingSwitch(_ query: String, extraOnWords: Set<String> = []) -> Bool? {
+        guard !isNegatedOrQuestion(query) else { return nil }
+        let keys = words(query).map(\.key)
+        func has(_ pair: [String]) -> Bool {
+            guard keys.count >= pair.count else { return false }
+            return (0...(keys.count - pair.count)).contains { Array(keys[$0..<$0 + pair.count]) == pair }
+        }
+        let offWords: Set<String> = ["disable", "stop", "deactivate"]
+        let onWords: Set<String> = Set(["enable", "start", "activate"]).union(extraOnWords)
+        if has(["turn", "off"]) || has(["switch", "off"]) || keys.contains(where: offWords.contains) { return false }
+        if has(["turn", "on"]) || has(["switch", "on"]) || keys.contains(where: onWords.contains) { return true }
+        return nil
     }
 
     /// Rule 1c's negations: a sentence with one of these is not a request ("not an emergency",

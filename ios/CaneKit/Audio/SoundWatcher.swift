@@ -42,8 +42,8 @@
 //  Owner: `AppModel.sounds` (one instance). Wiring: `AppModel.wireSounds()` (`onAlert` → speech
 //  `.nav` for a siren / `.obstacle` otherwise with `DangerSound.speechTTL`; `onFailure` → switch off
 //  + one `.obstacle` line, ttl 10; `onDiagnostic` → trip log). Readers: the Hazards card
-//  (`isAvailable`, `lastAlert`, `lastError`, `labelReport`) and `AppModel`'s push-to-talk restore
-//  guard (`ownsMicrophoneSession`).
+//  (`isAvailable`, `lastAlert`, `lastError`, `labelReport`) and `AppModel`'s voice shell
+//  (`ownsMicrophoneSession` → `micOwnedElsewhere`; Step 70: no longer a push-to-talk restore gate).
 //
 //  Tests: none for this class (microphone, SoundAnalysis, device-only). Its decisions are pinned in
 //  CaneKitLogic `SoundAlertsTests`: `SoundAlertPolicy` gates / agreement / repeat intervals,
@@ -133,9 +133,9 @@ final class SoundWatcher {
     /// True while the microphone tap and the analyser are live.
     private(set) var isRunning = false
     /// True while this watcher owns the shared microphone lease, including the short startup
-    /// interval before its tap/analyser has become live. `VoiceInputEngine` uses this (through
-    /// `AppModel`'s `shouldRestorePlaybackSession` closure) to avoid attempting to restore or replace
-    /// the session during that interval.
+    /// interval before its tap/analyser has become live. Read by `AppModel` (the voice shell's
+    /// `micOwnedElsewhere`, and the `shouldRestorePlaybackSession` closure, which Step 70 stopped
+    /// using as a teardown gate: `SpeechQueue`'s exclusive owner check already protects this lease).
     var ownsMicrophoneSession: Bool { sessionHeld || isRunning }
     /// Last line spoken because of a sound ("Siren. Do not start crossing."), for the Hazards card.
     private(set) var lastAlert: String?

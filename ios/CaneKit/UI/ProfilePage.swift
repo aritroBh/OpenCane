@@ -13,6 +13,9 @@
 
 import CaneKitLogic
 import SwiftUI
+#if canImport(UIKit)
+import UIKit   // Step 70: `UITextContentType` / `UIKeyboardType` in `EditMedicalIDSheet.field`
+#endif
 
 /// Profile page: Emergency Medical ID card, mobility fitness stats, and profile editor.
 struct ProfilePage: View {
@@ -22,6 +25,9 @@ struct ProfilePage: View {
     /// Metric values stay glanceable at the default size while respecting the user's Dynamic Type
     /// setting; a fixed 28-point font made the Profile tiles the one page that ignored it.
     @ScaledMetric(relativeTo: .title2) private var metricValueSize: CGFloat = 28
+    /// Accessibility text sizes stack the side-by-side rows (header, info rows, contact) so a
+    /// label and its value are not squeezed into two half-width columns (Step 70).
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         @Bindable var model = model
@@ -74,8 +80,12 @@ struct ProfilePage: View {
         // shown and dialled, never saved — the editor below still edits only the stored profile.
         let contact = model.medicalProfile.effectiveEmergencyContact
         return CKCard(title: "EMERGENCY MEDICAL ID") {
-            // Profile Header
-            HStack(spacing: CKSpacing.md) {
+            // Profile Header. Step 70: stacked at accessibility sizes — in one row the 22 pt-plus
+            // name, the photo and the Edit button left the name a few letters wide.
+            let headerLayout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: CKSpacing.md))
+                : AnyLayout(HStackLayout(spacing: CKSpacing.md))
+            headerLayout {
                 #if canImport(UIKit)
                 if let uiImage = UIImage(named: "AritroProfile") {
                     Image(uiImage: uiImage)
@@ -114,7 +124,7 @@ struct ProfilePage: View {
                     }
                 }
 
-                Spacer()
+                if !typeSize.isAccessibilitySize { Spacer() }
 
                 Button {
                     showingEditor = true
@@ -129,6 +139,7 @@ struct ProfilePage: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Edit Medical ID")
+                .accessibilityHint("Opens the form to change the medical details and emergency contact")
             }
 
             // High-visibility Emergency Alert Banner
@@ -175,7 +186,11 @@ struct ProfilePage: View {
                     .kerning(0.6)
                     .foregroundStyle(CKColor.textSecondary)
 
-                HStack {
+                // Step 70: stacked at accessibility sizes, like the header.
+                let contactLayout = typeSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(alignment: .leading, spacing: CKSpacing.sm))
+                    : AnyLayout(HStackLayout())
+                contactLayout {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(contact.name)
                             .font(CKFont.label)
@@ -190,10 +205,12 @@ struct ProfilePage: View {
                         }
                     }
 
-                    Spacer()
+                    if !typeSize.isAccessibilitySize { Spacer() }
 
                     // Same digits the voice call dials (`EmergencyConfirm.telDigits`, Step 59).
-                    if let phoneURL = URL(string: "tel:\(EmergencyConfirm.telDigits(contact.phone))") {
+                    // Step 70: no Call button for an empty number ("tel:" is a valid URL that dials nothing).
+                    if !EmergencyConfirm.telDigits(contact.phone).isEmpty,
+                       let phoneURL = URL(string: "tel:\(EmergencyConfirm.telDigits(contact.phone))") {
                         Link(destination: phoneURL) {
                             HStack(spacing: CKSpacing.xs) {
                                 Image(systemName: "phone.fill")
@@ -207,6 +224,7 @@ struct ProfilePage: View {
                             .foregroundStyle(CKColor.onAccent)
                         }
                         .accessibilityLabel("Call emergency contact \(contact.name)")
+                        .accessibilityHint("Opens the phone app to call \(contact.phone)")
                     }
                 }
                 .padding(CKSpacing.md)
@@ -279,11 +297,16 @@ struct ProfilePage: View {
                     icon: "flag.checkered"
                 )
 
-                let paceMps = stats.averagePaceMps > 0 ? stats.averagePaceMps : 1.2
+                // Step 70: `averagePaceMps` is only set by a successful CMPedometer query
+                // (`MedicalProfileStore.refreshMobilityStats`); without one (simulator, Motion
+                // permission denied) this tile showed a made-up 1.2 m/s, read aloud as a fact.
+                // Now: the stored pedometer pace when there is one, else this trip's real pace once
+                // it has a minute and ten metres behind it, else "—".
                 metricTile(
                     title: "Pace",
-                    value: String(format: "%.1f m/s", paceMps),
-                    icon: "speedometer"
+                    value: paceMps.map { String(format: "%.1f m/s", $0) } ?? "—",
+                    icon: "speedometer",
+                    spokenValue: paceMps.map { String(format: "%.1f meters per second", $0) } ?? "no walk measured yet"
                 )
             }
 
@@ -312,31 +335,56 @@ struct ProfilePage: View {
 
     // MARK: - Helpers
 
-    private func infoRow(label: String, value: String, icon: String) -> some View {
-        HStack(spacing: CKSpacing.md) {
-            Image(systemName: icon)
-                .font(.body)
-                .foregroundStyle(CKColor.textSecondary)
-                .frame(width: 24)
-                .accessibilityHidden(true)
-
-            Text(label)
-                .font(CKFont.body)
-                .foregroundStyle(CKColor.textSecondary)
-
-            Spacer()
-
-            Text(value)
-                .font(CKFont.body.weight(.medium))
-                .foregroundStyle(CKColor.textPrimary)
-                .multilineTextAlignment(.trailing)
-        }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(label): \(value)")
+    /// Walking pace for the Pace tile, m/s: `CKMobilityStats.averagePaceMps` when positive, else the
+    /// current / last trip's distance over time once it has ≥ 60 s and ≥ 10 m (shorter samples
+    /// are GPS jitter), else nil (the tile shows "—"). Display only; nothing acts on it.
+    private var paceMps: Double? {
+        let stored = model.medicalProfile.mobilityStats.averagePaceMps
+        if stored > 0 { return stored }
+        let trip = model.trip
+        guard trip.elapsed >= 60, trip.distanceM >= 10 else { return nil }
+        return trip.distanceM / trip.elapsed
     }
 
-    private func metricTile(title: String, value: String, icon: String) -> some View {
+    /// One "label … value" row of the Medical ID. Stacks label over value at accessibility text
+    /// sizes (Step 70). One VoiceOver element: "<label>: <value>", or "<label>: not set" when empty.
+    private func infoRow(label: String, value: String, icon: String) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: CKSpacing.xs))
+            : AnyLayout(HStackLayout(spacing: CKSpacing.md))
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        return layout {
+            HStack(spacing: CKSpacing.md) {
+                Image(systemName: icon)
+                    .font(.body)
+                    .foregroundStyle(CKColor.textSecondary)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+
+                Text(label)
+                    .font(CKFont.body)
+                    .foregroundStyle(CKColor.textSecondary)
+            }
+
+            if !stacked { Spacer() }
+
+            Text(trimmed.isEmpty ? "—" : value)
+                .font(CKFont.body.weight(.medium))
+                .foregroundStyle(CKColor.textPrimary)
+                .multilineTextAlignment(stacked ? .leading : .trailing)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(label): \(trimmed.isEmpty ? "not set" : value)")
+    }
+
+    /// One glanceable stat tile. `spokenValue` replaces `value` for VoiceOver when the visible
+    /// form is a symbol or unit VoiceOver would misread ("—", "m/s").
+    private func metricTile(title: String, value: String, icon: String,
+                            spokenValue: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: CKSpacing.xs) {
             HStack(spacing: CKSpacing.xs) {
                 Image(systemName: icon)
@@ -348,16 +396,19 @@ struct ProfilePage: View {
                     .foregroundStyle(CKColor.textSecondary)
             }
 
+            // Step 70: one line that shrinks, never wraps — at accessibility sizes a half-width
+            // tile broke "12,345" or "1.4 m/s" across lines.
             Text(value)
                 .font(CKFont.hero(metricValueSize))
                 .foregroundStyle(CKColor.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
+                .lineLimit(1)
+                .minimumScaleFactor(0.4)
         }
         .padding(CKSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(CKColor.surfaceRaised, in: RoundedRectangle(cornerRadius: CKRadius.button))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title): \(value)")
+        .accessibilityLabel("\(title): \(spokenValue ?? value)")
     }
 }
 
@@ -384,29 +435,32 @@ struct EditMedicalIDSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                // Step 70: every field is labelled on screen. A bare `TextField("Full Name")` shows
+                // its title only as a placeholder, so once the profile was filled in a sighted
+                // helper editing it saw thirteen values and no names for them.
                 Section("Identity") {
-                    TextField("Full Name", text: $name)
-                    TextField("Emergency Notes", text: $emergencyNotes)
-                    TextField("Date of Birth", text: $dateOfBirth)
-                    TextField("Home Address", text: $homeAddress)
+                    field("Full name", $name, content: .name)
+                    field("Emergency notes", $emergencyNotes)
+                    field("Date of birth", $dateOfBirth)
+                    field("Home address", $homeAddress, content: .fullStreetAddress)
                 }
 
                 Section("Medical") {
-                    TextField("Blood Type", text: $bloodType)
-                    TextField("Height", text: $height)
-                    TextField("Weight", text: $weight)
-                    TextField("Allergies", text: $allergies)
-                    TextField("Medications", text: $medications)
+                    field("Blood type", $bloodType)
+                    field("Height", $height)
+                    field("Weight", $weight)
+                    field("Allergies", $allergies)
+                    field("Medications", $medications)
                 }
 
                 Section("Emergency Contact") {
-                    TextField("Contact Name", text: $emergencyContactName)
-                    TextField("Relationship", text: $emergencyContactRelation)
-                    TextField("Phone Number", text: $emergencyContactPhone)
+                    field("Contact name", $emergencyContactName)
+                    field("Relationship", $emergencyContactRelation)
+                    field("Phone number", $emergencyContactPhone, keyboard: .phonePad)   // no AutoFill: it offers the walker's own number
                 }
 
                 Section("Cane") {
-                    TextField("Cane Type", text: $caneType)
+                    field("Cane type", $caneType)
                 }
             }
             .navigationTitle("Edit Medical ID")
@@ -439,6 +493,25 @@ struct EditMedicalIDSheet: View {
                 emergencyContactRelation = p.emergencyContactRelation
                 caneType = p.caneType
             }
+        }
+    }
+
+    /// One labelled form row: the title on the leading side (visible even when the field is
+    /// filled), the editable value trailing. The text field's VoiceOver label is `title`.
+    /// - Parameters:
+    ///   - title: the visible label and the field's accessibility label.
+    ///   - text: the bound draft value.
+    ///   - content: optional `UITextContentType` for AutoFill.
+    ///   - keyboard: keyboard type (`.phonePad` for the phone number).
+    private func field(_ title: String, _ text: Binding<String>,
+                       content: UITextContentType? = nil,
+                       keyboard: UIKeyboardType = .default) -> some View {
+        LabeledContent(title) {
+            TextField(title, text: text)
+                .multilineTextAlignment(.trailing)
+                .textContentType(content)
+                .keyboardType(keyboard)
+                .accessibilityLabel(title)
         }
     }
 

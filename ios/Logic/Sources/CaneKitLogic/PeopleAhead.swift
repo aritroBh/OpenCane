@@ -385,7 +385,8 @@ public enum PeopleAhead {
             let db = b.distance ?? .greatestFiniteMagnitude
             if da != db { return da < db }
             if a.count != b.count { return a.count > b.count }
-            return a.bearing.order < b.bearing.order
+            if a.bearing.order != b.bearing.order { return a.bearing.order < b.bearing.order }
+            return a.kind.rawValue < b.kind.rawValue   // Step 70: Dictionary order is per-process
         }
     }
 }

@@ -12,6 +12,12 @@
 //    5. Suppression of statusDetail string jitter.
 //    6. Immediate emission on an island phase or sensing change (Step 64: a locked screen must say
 //       "Obstacles paused" at once; listening / indoor steps are what the walker is doing now).
+//    7. Step 70 heartbeat: an unchanged snapshot is re-sent `refreshAfter` (120 s) after the last
+//       emission, so a live app's island never crosses its own `staleAfter` stale date while the
+//       walker (or a demo table) stands still and GPS keeps sending identical fixes.
+//    8. Step 70 trailing edge: `retryDelay(snapshot:now:)` says when a snapshot the floors refused
+//       would be emitted, so the controller can re-send it once instead of losing a cleared hazard or
+//       a manual Next until the next GPS fix.
 //
 //  Owner: module `navigation-trip`. Callers: `LiveActivityController` (app).
 //  Isolation: Sendable struct, nonisolated.
@@ -102,6 +108,13 @@ public struct LiveActivityCoalescer: Sendable {
     /// `staleAfterOutlivesACrossingWait`.
     public static let staleAfter: TimeInterval = 300
 
+    /// Step 70: an unchanged snapshot is emitted again this long after the last emission (rule 7),
+    /// which also refreshes the stale date. 120 s: at most one extra ActivityKit update per two
+    /// minutes (no storm), and ≤ `staleAfter / 2`, so one missed beat still lands before the
+    /// stale date. Only fresh calls (a GPS fix, a depth glance change) can trigger it — never a
+    /// timer — so a frozen pipeline still goes stale. Pinned by `heartbeatRefreshesBeforeStale`.
+    public static let refreshAfter: TimeInterval = 120
+
     public init(minIntervalSec: Double = 0.8, minEmergencyIntervalSec: Double = 0.2) {
         self.minIntervalSec = minIntervalSec
         self.minEmergencyIntervalSec = minEmergencyIntervalSec
@@ -176,7 +189,37 @@ public struct LiveActivityCoalescer: Sendable {
             return true
         }
 
+        // 6. Step 70 heartbeat: refresh the stale date while the app is alive and calling.
+        if now - lastEmittedAt >= Self.refreshAfter {
+            lastEmitted = snapshot
+            lastEmittedAt = now
+            return true
+        }
+
         return false
+    }
+
+    /// Step 70: seconds until `snapshot` — just refused by `shouldEmit` — would pass the floor that
+    /// refused it, or nil when it carries nothing worth a retry (identical content, status-detail
+    /// jitter, a distance change under its band) or nothing was emitted yet. Covers a safety
+    /// transition held by `minEmergencyIntervalSec` and an instruction / glyph / distance-band /
+    /// obstacle-distance change held by `minIntervalSec`. Pure: records nothing.
+    /// Caller: `LiveActivityController.push` (schedules one trailing re-send).
+    /// Pinned by `refusedSafetyTransitionHasRetryDelay`, `refusedInstructionChangeHasRetryDelay`.
+    public func retryDelay(snapshot: LiveActivitySnapshot, now: Double) -> Double? {
+        guard let last = lastEmitted else { return nil }
+        let elapsed = now - lastEmittedAt
+        let isSafetyTransition = (snapshot.obstacleStatus != last.obstacleStatus && snapshot.obstacleStatus != .clear)
+            || (last.obstacleStatus != .clear && snapshot.obstacleStatus == .clear)
+        if isSafetyTransition {
+            return max(0, minEmergencyIntervalSec - elapsed)
+        }
+        let threshold = snapshot.distanceM < 30 ? 2 : (snapshot.distanceM < 100 ? 5 : 10)
+        let changed = snapshot.phase != last.phase || snapshot.sensing != last.sensing
+            || snapshot.instruction != last.instruction || snapshot.kind != last.kind
+            || abs(snapshot.distanceM - last.distanceM) >= threshold
+            || (snapshot.obstacleStatus != .clear && abs(snapshot.obstacleDistanceM - last.obstacleDistanceM) >= 0.3)
+        return changed ? max(0, minIntervalSec - elapsed) : nil
     }
 
     public mutating func reset() {

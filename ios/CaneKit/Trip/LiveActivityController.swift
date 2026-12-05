@@ -65,7 +65,10 @@
 //    · Needs `NSSupportsLiveActivities: true` (ios/project.yml); failures are recorded in
 //      `lastError`, never thrown — guidance never depends on the Live Activity.
 //    · Every request / update carries `staleDate = now + LiveActivityCoalescer.staleAfter` (5 min):
-//      an activity the app can no longer update (killed mid-route) dims instead of lying.
+//      an activity the app can no longer update (killed mid-route) dims instead of lying. Step 70:
+//      the coalescer re-sends unchanged content every `refreshAfter` (2 min) while fixes keep
+//      arriving, so a live app standing still never dims; a push the floors refused is re-sent
+//      once when its floor ends (`trailingTask`, `LiveActivityCoalescer.retryDelay`).
 //    · ⚠ `Activity.request` throws from the background, so a request is only performed while the
 //      app is `.active`; otherwise it waits for `flushPendingRequest` (review round item 5).
 //    · `setVoicePhase` / `setIndoor` never start an activity: no-ops without one (their inputs are
@@ -115,6 +118,11 @@ final class LiveActivityController {
     @ObservationIgnored private var closingTask: Task<Void, Never>?
     /// How long the "Route stopped" card stays in the island and on the lock screen.
     static let stoppedCardSeconds: TimeInterval = 10
+    /// Step 70: one trailing re-send of a push the coalescer's floors refused (a hazard cleared
+    /// inside the 0.2 s flap guard, a manual Next inside the 0.8 s floor). Without it the island
+    /// kept the old glance / line until the next GPS fix — forever for a walker standing still
+    /// indoors. Cancelled by every newer push (except `republish`, which re-sends older content) and by `end`.
+    @ObservationIgnored private var trailingTask: Task<Void, Never>?
 
     /// What a queued or deferred `Activity.request` asks for. Phase, sensing, the indoor line and
     /// step come from `inputs` / `indoorSay` when it is performed, not when it was asked.
@@ -453,7 +461,14 @@ final class LiveActivityController {
     private func push(instruction: String, distanceM: Int, kind: String,
                       obstacleStatus: LiveActivityObstacleGlance, obstacleDistanceM: Double,
                       headClearanceM: Double, statusDetail: String, progress: Double,
-                      stepIndex: Int, stepCount: Int, now: Double) {
+                      stepIndex: Int, stepCount: Int, now: Double, keepsTrailing: Bool = false) {
+        // Step 70: a newer push supersedes any trailing re-send of an older one. Not a
+        // `republish`: it re-sends `lastState` (older than the refused push), so cancelling there
+        // lost a cleared hazard / a manual Next whenever a voice or scene change landed in the floor.
+        if !keepsTrailing {
+            trailingTask?.cancel()
+            trailingTask = nil
+        }
         guard let activity else { return }
         let decided = IslandPhasePolicy.decide(inputs)
         let glance = Self.gatedGlance(obstacleStatus, obstacleDistanceM, headClearanceM, sensing: decided.sensing)
@@ -466,7 +481,24 @@ final class LiveActivityController {
             instruction: shownInstruction, distanceM: distanceM, kind: kind, obstacleStatus: logicStatus,
             obstacleDistanceM: glance.distance, headClearanceM: glance.head, statusDetail: statusDetail,
             phase: decided.phase.rawValue, sensing: decided.sensing.rawValue)
-        guard coalescer.shouldEmit(snapshot: snap, now: now) else { return }
+        guard coalescer.shouldEmit(snapshot: snap, now: now) else {
+            // Step 70: refused by a time floor but carrying real news → re-send it once, when the
+            // floor ends, with the inputs of that moment (`LiveActivityCoalescer.retryDelay`).
+            // A `republish` never replaces a pending re-send (that one's content is newer).
+            if !(keepsTrailing && trailingTask != nil), let delay = coalescer.retryDelay(snapshot: snap, now: now) {
+                trailingTask?.cancel()
+                trailingTask = Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(delay + 0.05))
+                    guard !Task.isCancelled else { return }
+                    self?.push(instruction: instruction, distanceM: distanceM, kind: kind,
+                               obstacleStatus: obstacleStatus, obstacleDistanceM: obstacleDistanceM,
+                               headClearanceM: headClearanceM, statusDetail: statusDetail, progress: progress,
+                               stepIndex: stepIndex, stepCount: stepCount,
+                               now: Date().timeIntervalSinceReferenceDate)
+                }
+            }
+            return
+        }
 
         let alert = IslandAlertLevel.from(obstacle: logicStatus, distanceM: glance.distance)
         let foreground = UIApplication.shared.applicationState == .active
@@ -500,13 +532,14 @@ final class LiveActivityController {
 
     /// Re-sends the last state with a freshly decided phase / sensing (voice, indoor, scene phase).
     /// The coalescer emits at once when either changed and suppresses a no-op.
+    /// Step 70: keeps a pending trailing re-send (`keepsTrailing`), whose content is newer.
     private func republish() {
         guard activity != nil, let last = lastState else { return }
         push(instruction: last.instruction, distanceM: last.distanceM, kind: last.kind,
              obstacleStatus: last.obstacleStatus, obstacleDistanceM: last.obstacleDistanceM,
              headClearanceM: last.headClearanceM, statusDetail: last.statusDetail, progress: last.progress,
              stepIndex: last.stepIndex, stepCount: last.stepCount,
-             now: Date().timeIntervalSinceReferenceDate)
+             now: Date().timeIntervalSinceReferenceDate, keepsTrailing: true)
     }
 
     /// ⚠ Step 64 safety gate: obstacle fields are only meaningful while sensing is `.live`. Paused /
@@ -642,6 +675,9 @@ final class LiveActivityController {
     ///     update and ended `stoppedCardSeconds` later (`closingTask`), because the island removes an
     ///     ended activity at once.
     func end(final instruction: String? = nil, immediate: Bool = false, stopped: Bool = false) {
+        // Step 70: a trailing re-send of the old route must never land on a later activity.
+        trailingTask?.cancel()
+        trailingTask = nil
         inputs.navigating = false
         inputs.routeStartWaiting = false
         inputs.indoorStepIndex = nil

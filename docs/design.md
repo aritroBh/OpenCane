@@ -348,7 +348,7 @@ like a centre cue. The rows below are the Detailed patterns.
 | Mesh name (`ObstacleNamer`) | door / seat / window / table < 3 m at the image centre (`SpokenPhrases.obstacleMaxDistance`); off when thermal ≥ serious. Walls are **never** named: the namer still has a 1.5 m wall limit, but no `CueRules` level allows a wall (the cane trails walls) | — | "Two meters ahead, door" (`.obstacle`, 4 s TTL): only with "Speak obstacle names" on (Haptics card, **off by default since Step 36**) **and** `CueRules.allowsName` — Detailed + Outdoors: every class but wall; Standard + Outdoors: doors only, and only while a route guides; Quiet, or Indoors at any level: nothing. On a class change or ≥ 1 m of movement, at most every 2.5 s, then at most one every 7 s and only while the queue is free (`SpeechLoadPolicy`) | — | — |
 | Ground hazard (not `CueDecider`: `GroundHazardDetector`, "Detect drop-offs" toggle, off by default) | drop-off / hole / step up / low obstacle in a 0.9 m wide corridor 1.5–3.5 m ahead: an edge against the near-field ground, confirmed on 3 of the last 5 trusted frames | 4 heavy taps 70 ms apart (intensity 1.0, sharpness 0.3), `playGroundHazard` | Always spoken, `.safety`: "Two meters ahead, drop-off." (`GroundHazardPolicy`: the same hazard in the same place, e.g. a curb you stand at, is said once, then at most every 30 s, and again once it is 1 m closer) | Hazards card LIDAR row; hazard map entry | `.click` when the phone cannot buzz or the mirror toggle is on |
 | Sign / hazard watch (`HazardScanner`, camera) | "Read signs" (on by default): on-device text every 3 s, small text down to 1/128 of the frame height (7.5 cm letters from ≈ 7 m, measured); never "STOP" (a drivers' sign); Cue detail Quiet or Place Indoors reads only `CueRules.safetySignPhrases` (SIDEWALK CLOSED, ROAD CLOSED, USE OTHER SIDEWALK, NO PEDESTRIANS, DO NOT ENTER, WET FLOOR, KEEP OUT, WORK ZONE, CONSTRUCTION, DETOUR, DANGER, CAUTION, PUSH BUTTON, CLOSED — i.e. every phrase except EXIT / ENTRANCE / PUSH / PULL; fed to `HazardScanner.signAllowedPhrases`); "Hazard watch" (off by default): one frame to the vision model every 8 s while walking a route | Nothing | "Sign: sidewalk closed." (8 s TTL; each sign at most once a minute — a phrase filtered out by the level is not stamped, so it never silences an allowed one); "Caution: 3 meters ahead, cones." ("NONE" is silent) | Hazards card SIGN / WATCH rows; hazard map entry | — |
-| Sweeping | \|ω\| ≥ 0.6 rad/s | No new cue and no stop: the decider freezes, so a running centre loop keeps its last rate until the next trusted frame | Nothing | Obstacles pill SWEEPING (warning, spoken "Sweeping, warnings paused"); tiles keep drawing the latest values | — |
+| Sweeping | \|ω\| ≥ 0.6 rad/s | No new cue and no stop: the decider freezes, so a running centre loop keeps its last rate until the next trusted frame | Nothing | Obstacles pill SWINGING (warning, spoken "Swinging, warnings paused"); tiles keep drawing the latest values | — |
 | No depth | before the first depth frame / no LiDAR | Nothing | Nothing (at launch: "OpenCane. This phone has no LiDAR." on a non-LiDAR phone) | Tiles "—" / NO DATA; status card "Waiting for depth…" / "No LiDAR / sceneDepth on this device" | — |
 
 "The phone cannot buzz" = the haptic engine is down **or** "Silence haptics" is on. In that case every
@@ -571,14 +571,14 @@ label + metres + level word; no glyph. ≥ 4.5 m or no return shows "clear"; bef
 "—" on `laneNoData` with NO DATA. Sweeping changes only the pill (tiles keep drawing).
 **NO COVER** (Step 51): a band the camera cannot see at the head-cue distance (the head row on a
 cane held ~45° down) shows "—" on `laneNoData` with the word NO COVER, text in `textSecondary` —
-never CLEAR, because nobody knows it is empty; the row's VoiceOver value says "no cover" for that
+never CLEAR, because nobody knows it is empty; the row's VoiceOver value says "not seen" for that
 lane. The Mount card then reads "Camera tilt N° down: too steep for head-height cover".
 
 | Element | Label | Value | Traits |
 |---|---|---|---|
 | Status card (combined) | "Status: <depth status>" ("Status: Depth OK") | — | `.updatesFrequently` |
 | Card title | "Obstacles" | — | `.isHeader` |
-| Trust pill | "Depth trusted" / "Sweeping, warnings paused" | — | `.updatesFrequently` |
+| Trust pill | "Steady, depth trusted" / "Swinging, warnings paused" / "No depth data yet" | — | `.updatesFrequently` |
 | Head row (one element; tiles hidden) | "Head row" | "left one meter, center clear, right 3 meters" or "no depth data" | `.updatesFrequently` |
 | Torso row (one element) | "Torso row" | same format | `.updatesFrequently` |
 
@@ -713,7 +713,7 @@ there — `AppModel` doc comments). Separately, after a launch that never report
 | Watch (Settings) | "Mirror obstacle cues to the watch" | off, persisted | "Also taps the wrist for every obstacle; automatic when the phone's haptic engine fails" |
 | Mount (Settings) | "Phone held upright (portrait)" | on, persisted | "Turn off if the phone is clamped sideways" |
 | Mount (Settings) | "Mirror left / right" | off, persisted | "Turn on if left and right warnings feel swapped" |
-| Mount (Settings) | "60 fps camera (warmer)" | off, persisted | "Smoother live view; uses more battery and heat. Obstacle cues are the same either way." |
+| Mount (Settings) | "Smoother camera" | off, persisted | "Runs the camera at 60 frames a second instead of 30. Uses more battery and heat. The helper's live view stays at 30." |
 | Mount (Settings) | "Audio beacon while navigating" | on, persisted | "A soft click from the direction to walk, through the AirPods" |
 | Mount (Settings) | "Flashlight on in the dark (routes)" (Step 49) | **on**, persisted `autoTorchInDark` — the deliberate exception to "new features ship off" (AGENTS.md → deliberate list; a blind walker cannot see the dark, so an opt-in would never be flipped) | "When the camera sees low light while a route guides, OpenCane turns the flashlight on so the cameras can see and drivers can see you, and off again when the light returns or the route ends. Obstacle detection works in the dark either way." Only ever lights the torch while a route guides, through `AppModel.setTorch(_:byApp:)`; never a torch the walker lit; §5.1 for the spoken line |
 | Mount (Settings) | "Write trip log" | on, persisted | "Saves a JSONL log of lanes, cues and location to the Files app" |

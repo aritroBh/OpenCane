@@ -58,7 +58,8 @@ final class DestinationSearch {
     /// count when the list is empty. Cleared by every keystroke and by any accepted reply.
     private(set) var lastError: String?
 
-    /// Bumped by every *answer that changed the list*, never by `clear()`.
+    /// Bumped by every *answer that changed the list*, and (Step 70) by a MapKit answer that left
+    /// it empty, never by `clear()`.
     /// `DestinationField` announces the row count off this counter, so (a) emptying the list
     /// because a route just started cannot make VoiceOver say "No matching places" over
     /// "Walking to Grainger Engineering Library, 400 meters." (Muse review) and (b) a keystroke
@@ -214,7 +215,7 @@ final class DestinationSearch {
         guard fragment == query else { return }
         completions = lines
         lastError = nil
-        republish()
+        republish(answered: true)
     }
 
     /// A completer failure. MapKit reports "nothing matched" as an error too, and that is not a
@@ -225,19 +226,33 @@ final class DestinationSearch {
     private func fail(noResults: Bool, for fragment: String) {
         guard fragment == query else { return }
         completions = []
-        republish()
-        lastError = (!noResults && suggestions.isEmpty) ? "Place search is unavailable right now" : nil
+        // Step 70: the line is set before `republish`, which may bump `revision`; the announcement
+        // reads it when the change lands (offline line instead of "No matching places").
+        let next = DestinationSuggestions.suggestions(query: query, completions: [], from: origin,
+                                                      locality: locality)
+        lastError = (!noResults && next.isEmpty) ? "Place search is unavailable right now" : nil
+        republish(answered: true)
     }
 
     /// Re-runs the pure ranking (`CaneKitLogic`) over the current query, rows and fix. `revision`
     /// is bumped only when the list really changed, so typing another letter that narrows nothing
     /// does not make VoiceOver repeat the row count.
-    /// - Parameter announce: false for a change the walker did not cause (a geocode landing), so
-    ///   VoiceOver does not repeat the row count over their typing.
-    private func republish(announce: Bool = true) {
+    /// - Parameters:
+    ///   - announce: false for a change the walker did not cause (a geocode landing), so
+    ///     VoiceOver does not repeat the row count over their typing.
+    ///   - answered: true for MapKit's final answer to the typed fragment (`accept` / `fail`).
+    ///     Step 70: an answer that leaves the list EMPTY bumps `revision` even when the list was
+    ///     already empty — before, a query with no campus row and no MapKit row ("zzq", or any
+    ///     query offline) changed nothing, so VoiceOver said nothing at all and a blind walker
+    ///     could not tell "no places" from "still searching". `DestinationField` posts each distinct
+    ///     line once (`lastAnnouncement`), so this cannot repeat "No matching places" per keystroke.
+    private func republish(announce: Bool = true, answered: Bool = false) {
         let next = DestinationSuggestions.suggestions(query: query, completions: completions, from: origin,
                                                       locality: locality)
-        guard next.map(\.id) != suggestions.map(\.id) else { return }
+        guard next.map(\.id) != suggestions.map(\.id) else {
+            if answered && next.isEmpty { revision += 1 }
+            return
+        }
         suggestions = next
         if announce { revision += 1 }
     }

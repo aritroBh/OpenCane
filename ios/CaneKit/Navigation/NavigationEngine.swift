@@ -308,7 +308,7 @@ final class NavigationEngine {
         guard isNavigating || arrived else { onSpeak?("No route running.", .nav); return }
         var text = lastSpokenLine.isEmpty ? instruction : lastSpokenLine
         if isNavigating, let d = distanceToNext, let next = tracker?.current {
-            text += " Next, \(next.placeName), in \(d) meters."
+            text += " Next, \(next.placeName), in \(SpokenDistance.meters(d))."
         }
         onRepeat?(text)
     }
@@ -412,7 +412,15 @@ final class NavigationEngine {
         // pointing at a place the walker may have left. A new good fix clears `gpsWeak` in
         // `update(fix:)` and rebuilds the target.
         guard NavigationHealth.isFresh(timestamp: f.timestamp, now: now) else {
+            // Step 70: standing still near the door is exactly when fixes stop, so the arrival
+            // hint keeps its 20 s clock across the stale-fix pause (it used to be cleared here
+            // every tick, and the hint could never fire without new fixes).
+            let nearSince = nearArrivalSince
             markLocationUnavailable(at: now)
+            if NavigationHealth.usableForArrivalHint(timestamp: f.timestamp, now: now) {
+                nearArrivalSince = nearSince
+                checkArrivalHint(f, now: now)
+            }
             return
         }
         checkArrivalHint(f, now: now)
@@ -673,7 +681,7 @@ final class NavigationEngine {
             var line = "Passed \(wp.placeName)."
             if let nextWp, let f = lastFix {
                 let d = Int(GeoMath.distanceMeters(f.coordinate, nextWp.coordinate).rounded())
-                line += " \(nextWp.placeName.sentenceCased) in \(d) meters."
+                line += " \(nextWp.placeName.sentenceCased) in \(SpokenDistance.meters(d))."
             }
             lastSpokenLine = line
             onSpeak?(line, .nav)
